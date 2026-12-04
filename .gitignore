@@ -1,0 +1,7 @@
+# Not needed online: the scanned pages are in pages/
+matn.pdf
+# Older text versions kept locally as backups
+matn_github.txt
+matn_wikisource.txt
+# Local tool settings
+.claude/

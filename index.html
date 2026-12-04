@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تسميع متن الشاطبية</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Kufi+Arabic:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root{
+    --bg:#f6f3ea; --paper:#fffdf7; --ink:#2b2620; --muted:#8a8172; --line:#e4dccb;
+    --accent:#0f6b5c; --accent-2:#e6f2ef;
+    --ok:#1b8a3a; --bad:#cf2a1d; --miss:#d07a00; --tent:#5aa77a; --cur:#fff0b3;
+    --fs:28px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--ink);font-family:"Noto Kufi Arabic",system-ui,sans-serif;font-size:14px;display:flex;flex-direction:column}
+  button,select,input{font-family:inherit;font-size:13px}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 14px;background:var(--paper);border-bottom:1px solid var(--line)}
+  header h1{font-family:Amiri,serif;font-size:24px;margin:0 0 0 12px;color:var(--accent)}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 11px;cursor:pointer;color:var(--ink)}
+  .btn:hover{border-color:var(--accent)}
+  .btn.on{background:var(--accent-2);border-color:var(--accent);color:var(--accent)}
+  #mic{background:var(--accent);color:#fff;border:none;font-weight:600;padding:8px 18px;border-radius:999px;display:flex;align-items:center;gap:8px}
+  #mic.live{background:var(--bad)}
+  #mic .dot{width:10px;height:10px;border-radius:50%;background:#fff}
+  #mic.live .dot{animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.25}}
+  .spacer{flex:1}
+  .stats{display:flex;gap:10px;font-size:13px}
+  .stats b{font-weight:600}
+  .s-ok{color:var(--ok)} .s-bad{color:var(--bad)} .s-miss{color:var(--miss)}
+  #heardbar{padding:6px 14px;background:#fbf8ef;border-bottom:1px solid var(--line);min-height:34px;color:var(--muted);font-family:Amiri,serif;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #heardbar .fin{color:var(--ink)}
+  #msg{padding:6px 14px;background:#fdecea;color:var(--bad);display:none}
+  main{flex:1;display:flex;min-height:0}
+  #textpane{flex:1.2;min-width:0;overflow:auto;padding:18px 26px 120px;background:var(--paper)}
+  #pdfpane{flex:1;display:none;flex-direction:column;border-inline-start:1px solid var(--line);min-width:0;background:#ece7da}
+  body.showpdf #pdfpane{display:flex}
+  #pdfbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--paper)}
+  #pdfbar input[type=number]{width:64px}
+  #pdfwrap{flex:1;overflow:auto;text-align:center;padding:10px}
+  #pdfcanvas{max-width:100%;box-shadow:0 1px 6px rgba(0,0,0,.15);background:#fff}
+  #pdfempty{color:var(--muted);padding:40px}
+  aside{width:250px;border-inline-start:1px solid var(--line);overflow:auto;padding:10px;background:#faf7ef;display:flex;flex-direction:column;gap:12px}
+  aside h3{margin:0 0 4px;font-size:13px;color:var(--muted);font-weight:600}
+  .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0}
+  .row label{font-size:12px;color:var(--muted)}
+  #mistakes{list-style:none;margin:0;padding:0;font-family:Amiri,serif;font-size:17px}
+  #mistakes li{padding:3px 4px;border-bottom:1px dashed var(--line);cursor:pointer}
+  #mistakes li:hover{background:var(--accent-2)}
+  #mistakes small{font-family:"Noto Kufi Arabic";font-size:11px;color:var(--muted)}
+  #transcript{font-family:Amiri,serif;font-size:17px;line-height:1.7;max-height:260px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px}
+  #transcript .int{color:var(--muted)}
+
+  /* the matn */
+  .bab{font-family:Amiri,serif;font-weight:700;color:var(--accent);text-align:center;font-size:calc(var(--fs)*.9);margin:26px 0 10px}
+  .bab::before,.bab::after{content:" ❁ ";color:var(--muted);font-weight:400}
+  .verse{display:grid;grid-template-columns:34px minmax(0,1fr) minmax(0,1fr);align-items:baseline;column-gap:2em;font-family:Amiri,serif;font-size:calc(var(--fs) * var(--fit,1));line-height:2.05;padding:0 6px;border-radius:8px}
+  .verse.active{background:#fbf6e4}
+  .vn{font-family:Amiri,serif;font-size:.55em;color:var(--muted);min-width:32px;text-align:center;flex:none;user-select:none}
+  .shatr{display:flex;justify-content:space-between;gap:.3em;white-space:nowrap;min-width:0;overflow:hidden}
+  .measuring .shatr{justify-content:flex-start}
+  .w{cursor:pointer;border-radius:4px;padding:0 1px;transition:color .15s,background .15s}
+  .w:hover{background:var(--accent-2)}
+  .w.ok{color:var(--ok)}
+  .w.bad{color:var(--bad);text-decoration:underline wavy var(--bad);text-underline-offset:6px}
+  .w.miss{color:var(--miss);text-decoration:underline dotted var(--miss);text-underline-offset:6px}
+  .w.tent{color:var(--tent)}
+  .w.cur{background:var(--cur);box-shadow:0 0 0 2px #f1d46a}
+  .w.tcur{box-shadow:0 0 0 2px #cfe6d7}
+  .nr{color:var(--muted)}
+  /* memorization mode: hide words until recited */
+  body.hide .w:not(.ok):not(.bad):not(.miss):not(.tent){color:transparent;background:#efe9da;text-decoration:none}
+  body.hide .w.cur:not(.ok):not(.bad):not(.miss){background:var(--cur)}
+
+  /* page view: the scanned pages, with the ink recoloured by blend modes */
+  #pageview{flex:1.2;min-width:0;overflow:auto;display:none;background:#e7e1d2;padding:14px 14px 140px}
+  body.pagemode #pageview{display:block}
+  body.pagemode #textpane{display:none}
+  .pg{position:relative;max-width:860px;margin:0 auto 16px;box-shadow:0 1px 8px rgba(0,0,0,.2);background:#fbf8ec}
+  .pg img{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .ow,.oline{position:absolute;border-radius:5px}
+  .ow{cursor:pointer;z-index:2}
+  .oline{z-index:1;pointer-events:none}
+  .oline.active{background:rgba(255,232,140,.38);mix-blend-mode:multiply}
+  .ow.ok{background:#16873a;mix-blend-mode:lighten}
+  .ow.bad{background:#d8261a;mix-blend-mode:lighten}
+  .ow.miss{background:#e48a00;mix-blend-mode:lighten}
+  .ow.tent:not(.ok):not(.bad):not(.miss){background:#6fb58b;mix-blend-mode:lighten}
+  .ow.cur{outline:3px solid #e9b500;outline-offset:1px}
+  .ow.cur:not(.ok):not(.bad):not(.miss){background:rgba(255,210,50,.55);mix-blend-mode:multiply}
+  .ow:hover{outline:2px dashed #0f6b5c}
+  body.hide .ow:not(.ok):not(.bad):not(.miss):not(.tent){background:#f3ecd8;mix-blend-mode:normal}
+  body.hide .ow.cur:not(.ok):not(.bad):not(.miss){background:#fbe39a;mix-blend-mode:normal}
+
+  dialog{border:none;border-radius:12px;padding:0;width:min(900px,94vw);box-shadow:0 10px 40px rgba(0,0,0,.25)}
+  dialog .dh{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  dialog .dh h2{margin:0;font-size:16px;flex:1}
+  dialog textarea{width:100%;height:60vh;border:none;padding:12px 16px;font-family:Amiri,serif;font-size:18px;line-height:1.8;resize:vertical;direction:rtl}
+  dialog .df{padding:10px 16px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;color:var(--muted);font-size:12px;align-items:center}
+  .legend{display:flex;gap:10px;font-size:12px}
+  .legend span::before{content:"■ "}
+  @media (max-width:900px){ aside{display:none} body.showside aside{display:flex;position:fixed;inset:auto 0 0 0;width:auto;max-height:45vh;z-index:5;border-top:1px solid var(--line)} #pdfpane{position:fixed;inset:0;z-index:6} }
+</style>
+</head>
+<body>
+<header>
+  <h1>تسميع الشاطبية</h1>
+  <button id="mic" title="ابدأ/أوقف الاستماع"><span class="dot"></span><span id="micLabel">ابدأ التسميع</span></button>
+  <button class="btn" id="modeBtn" title="التبديل بين صفحات المتن المصوّرة والنص المكتوب">النص المكتوب</button>
+  <button class="btn" id="hideBtn" title="إخفاء النص حتى يُسمَّع (وضع الحفظ)">إخفاء النص</button>
+  <button class="btn" id="pdfBtn" title="عرض صفحات ملف PDF بجوار النص">عرض الـPDF</button>
+  <button class="btn" id="editBtn">النص…</button>
+  <button class="btn" id="resetBtn" title="مسح الألوان والعودة إلى أول المتن">إعادة</button>
+  <button class="btn" id="sideBtn">اللوحة</button>
+  <div class="spacer"></div>
+  <div class="stats">
+    <span>البيت <b id="stVerse">1</b></span>
+    <span class="s-ok">صحيح <b id="stOk">0</b></span>
+    <span class="s-bad">خطأ <b id="stBad">0</b></span>
+    <span class="s-miss">سقط <b id="stMiss">0</b></span>
+  </div>
+</header>
+<div id="msg"></div>
+<div id="heardbar">اضغط «ابدأ التسميع» ثم اقرأ من البيت المظلَّل. انقر أي كلمة لتبدأ منها.</div>
+<main>
+  <section id="textpane"></section>
+  <section id="pageview"></section>
+  <section id="pdfpane">
+    <div id="pdfbar">
+      <button class="btn" id="pgNext">‹ التالية</button>
+      <input type="number" id="pgNum" min="1" value="1"> / <span id="pgCount">–</span>
+      <button class="btn" id="pgPrev">السابقة ›</button>
+      <button class="btn" id="zoomIn">＋</button><button class="btn" id="zoomOut">－</button>
+      <div class="spacer"></div>
+      <label class="btn">فتح PDF<input type="file" id="pdfFile" accept="application/pdf" hidden></label>
+      <button class="btn" id="pdfClose">✕</button>
+    </div>
+    <div id="pdfwrap"><div id="pdfempty">جارٍ تحميل matn.pdf …</div><canvas id="pdfcanvas" hidden></canvas></div>
+  </section>
+  <aside>
+    <div>
+      <h3>الإعدادات</h3>
+      <div class="row"><label>اللهجة</label>
+        <select id="lang">
+          <option value="ar-SA">العربية (السعودية)</option><option value="ar-EG">العربية (مصر)</option>
+          <option value="ar-JO">العربية (الأردن)</option><option value="ar-AE">العربية (الإمارات)</option>
+          <option value="ar-MA">العربية (المغرب)</option>
+        </select></div>
+      <div class="row"><label>دقة المطابقة</label><input type="range" id="thr" min="0.4" max="0.95" step="0.01" value="0.82"><span id="thrV">0.82</span></div>
+      <div class="row"><label>حجم الخط</label><input type="range" id="fs" min="18" max="48" step="1" value="28"></div>
+      <div class="row"><label><input type="checkbox" id="autoJump" checked> القفز تلقائيًا إذا بدأتَ من موضع آخر</label></div>
+      <div class="legend"><span class="s-ok">صحيح</span><span class="s-bad">خطأ</span><span class="s-miss">سقط</span></div>
+    </div>
+    <div>
+      <h3>إدخال يدوي (للتجربة)</h3>
+      <input id="manual" placeholder="اكتب كلمات ثم Enter" style="width:100%;padding:5px;font-family:Amiri;font-size:16px">
+    </div>
+    <div>
+      <h3>الأخطاء <button class="btn" id="mistNext" style="padding:1px 6px;font-size:11px">التالي</button></h3>
+      <ul id="mistakes"></ul>
+    </div>
+    <div>
+      <h3>ما سُمِع <button class="btn" id="trClear" style="padding:1px 6px;font-size:11px">مسح</button></h3>
+      <div id="transcript"></div>
+    </div>
+  </aside>
+</main>
+
+<dialog id="editDlg">
+  <div class="dh">
+    <h2>نص المتن</h2>
+    <label class="btn">تحميل ملف نصي<input type="file" id="txtFile" accept=".txt,text/plain" hidden></label>
+    <button class="btn" id="reloadDefault">استعادة matn.txt</button>
+  </div>
+  <textarea id="editor" spellcheck="false"></textarea>
+  <div class="df">
+    <span>كل بيت في سطر، والشطران بينهما <b>*</b> . السطر الذي يبدأ بـ <b>#</b> عنوان باب لا يُسمَّع.</span>
+    <span><button class="btn" id="editCancel">إلغاء</button> <button class="btn on" id="editSave">حفظ</button></span>
+  </div>
+</dialog>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const STORE = 'shatibiyyah.v1';
+
+/* ---------- Arabic normalisation & similarity ---------- */
+const MARKS = /[ؐ-ًؚ-ٰٟۖ-ۭ࣓-ࣿـ]/g;
+function norm(s){
+  return s.normalize('NFKC').replace(MARKS,'')
+    .replace(/[إأآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
+    .replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/ء/g,'')
+    .replace(/[^ء-ي]/g,'');
+}
+function lev(a,b){
+  const m=a.length,n=b.length; if(!m) return n; if(!n) return m;
+  let p=new Array(n+1), c=new Array(n+1);
+  for(let j=0;j<=n;j++) p[j]=j;
+  for(let i=1;i<=m;i++){ c[0]=i;
+    for(let j=1;j<=n;j++) c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));
+    [p,c]=[c,p]; }
+  return p[n];
+}
+const ratio=(a,b)=>{const L=Math.max(a.length,b.length);return L?1-lev(a,b)/L:1;};
+const trimTail=s=>s.length>2?s.replace(/[اوي]$/,''):s;   // ألف الإطلاق، صلة الميم…
+const simCache=new Map();
+function sim(a,b){
+  if(a===b) return 1;
+  const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
+  s=Math.max(ratio(a,b), ratio(trimTail(a),trimTail(b))*0.97);
+  if(simCache.size>50000) simCache.clear();
+  simCache.set(k,s); return s;
+}
+
+/* ---------- state ---------- */
+let W=[];            // recitable words: {el,n,raw,verse,st,heard}
+let VERSES=[];       // verse elements
+let pos=0;           // next expected word index
+let text='';
+let thr=0.82;
+
+/* ---------- render ---------- */
+let VTOK=[];   // VTOK[verse] = [ [tokens of sadr], [tokens of ajz] ], token = {raw, i (W index or -1)}
+function render(t){
+  text=t; W=[]; VERSES=[]; VTOK=[];
+  const pane=$('#textpane'); pane.innerHTML='';
+  const frag=document.createDocumentFragment();
+  let vn=0;
+  for(const rawLine of t.split(/\r?\n/)){
+    const line=rawLine.trim(); if(!line) continue;
+    if(line.startsWith('#')){
+      const h=document.createElement('div'); h.className='bab'; h.textContent=line.replace(/^#+\s*/,''); frag.appendChild(h); continue;
+    }
+    vn++;
+    const v=document.createElement('div'); v.className='verse'; v.dataset.v=vn;
+    const num=document.createElement('span'); num.className='vn'; num.textContent=vn.toLocaleString('ar-EG',{useGrouping:false}); v.appendChild(num);
+    VTOK[vn]=[];
+    for(const half of line.split(/\s*(?:\*+|⁂|\\\\)\s*/)){
+      if(!half) continue;
+      const sh=document.createElement('span'); sh.className='shatr';
+      const toks=[]; VTOK[vn].push(toks);
+      half.split(/\s+/).forEach((tok,ix)=>{
+        if(ix) sh.appendChild(document.createTextNode(' '));
+        const sp=document.createElement('span'); sp.textContent=tok;
+        const n=norm(tok);
+        if(n){ sp.className='w'; sp.dataset.i=W.length; toks.push({raw:tok,i:W.length}); W.push({el:sp,n,raw:tok,verse:vn,st:'',heard:''}); }
+        else { sp.className='nr'; toks.push({raw:tok,i:-1}); }
+        sh.appendChild(sp);
+      });
+      v.appendChild(sh);
+    }
+    VERSES.push(v); frag.appendChild(v);
+  }
+  pane.appendChild(frag);
+  pos=0;
+  activeVerse=null; curEl=null;
+  fitFont();
+}
+
+/* Layout like the printed matn: shrink the font so every hemistich fits on one line,
+   then fill each hemistich to its column width by stretching letters (kashida ـ)
+   instead of widening the gaps between words. Only the display changes; W[i].raw keeps the text. */
+const NONJOIN=new Set('اأإآٱدذرزوؤءة');
+const isLetter=c=>/[ء-غف-يٱ-ۓ]/.test(c);
+const isMark=c=>/[ؐ-ًؚ-ٰٟۖ-ۭ]/.test(c);
+function kashidaSlots(word){            // string positions where a tatweel may go, best (last) first
+  const slots=[];
+  for(let i=0;i<word.length;i++){
+    const ch=word[i]; if(!isLetter(ch)||NONJOIN.has(ch)) continue;
+    let j=i+1; while(j<word.length&&isMark(word[j])) j++;
+    if(j>=word.length||!isLetter(word[j])) continue;
+    if(ch==='ل'&&'اأإآٱ'.includes(word[j])) continue;   // keep the lam-alef ligature
+    slots.push(j);
+  }
+  return slots.reverse();
+}
+function stretched(word,count){
+  if(!count) return word;
+  const slots=kashidaSlots(word); if(!slots.length) return word;
+  const per=new Map();
+  for(let k=0;k<count;k++){ const s=slots[Math.floor(k/3)%slots.length]; per.set(s,(per.get(s)||0)+1); }
+  let out='', last=0;
+  for(const s of [...per.keys()].sort((a,b)=>a-b)){ out+=word.slice(last,s)+'ـ'.repeat(per.get(s)); last=s; }
+  return out+word.slice(last);
+}
+let fitT=null;
+function fitFont(){
+  const root=document.documentElement, body=document.body;
+  const halves=[...document.querySelectorAll('.shatr')];
+  if(!halves.length) return;
+  // 1. plain text, natural spacing
+  for(const w of W) if(w.el.textContent!==w.raw) w.el.textContent=w.raw;
+  body.classList.add('measuring');
+  root.style.setProperty('--fit',1);
+  // 2. font size so the longest hemistich fits
+  const longest=[...halves].sort((a,b)=>b.textContent.length-a.textContent.length).slice(0,60);
+  let worst=1;
+  for(const h of longest) if(h.clientWidth) worst=Math.max(worst,h.scrollWidth/h.clientWidth);
+  root.style.setProperty('--fit',Math.max(0.45,0.97/worst).toFixed(3));
+  // 3. measure how much each hemistich is short of its column, and the width of one tatweel
+  const probe=document.createElement('span'); probe.textContent='ـ'.repeat(20);
+  halves[0].appendChild(probe); const tw=probe.getBoundingClientRect().width/20; probe.remove();
+  const need=halves.map(h=>{
+    const r=h.getBoundingClientRect(), kids=h.children; if(!kids.length||!tw) return 0;
+    let minL=Infinity; for(const k of kids) minL=Math.min(minL,k.getBoundingClientRect().left);
+    const deficit=r.width-(r.right-minL);
+    return Math.max(0,Math.floor(deficit/tw*0.92));
+  });
+  body.classList.remove('measuring');
+  // 4. hand out the kashidas, a few per word, starting from the longer words
+  halves.forEach((h,hi)=>applyKashida(h,need[hi]));
+  // 5. a tatweel next to harakat can be wider than measured: take some back where a half overflows
+  for(let pass=0;pass<4;pass++){
+    const over=[];
+    halves.forEach((h,hi)=>{ if(need[hi] && h.scrollWidth>h.clientWidth+1) over.push([h,hi,h.scrollWidth-h.clientWidth]); });
+    if(!over.length) break;
+    for(const [h,hi,px] of over){ need[hi]=Math.max(0,need[hi]-Math.ceil(px/tw)-1-pass*2); applyKashida(h,need[hi]); }
+  }
+}
+function applyKashida(h,k){
+  const words=[...h.querySelectorAll('.w')];
+  for(const e of words){ const raw=W[e.dataset.i].raw; if(e.textContent!==raw) e.textContent=raw; }
+  if(!k) return;
+  const order=words.filter(e=>kashidaSlots(W[e.dataset.i].raw).length)
+    .sort((a,b)=>W[b.dataset.i].raw.length-W[a.dataset.i].raw.length);
+  if(!order.length) return;
+  const cnt=new Map(order.map(e=>[e,0]));
+  const cap=Math.max(2,Math.ceil(k/order.length)+1);
+  while(k>0){ let gave=false;
+    for(const e of order){ if(k<=0) break; if(cnt.get(e)<cap){ cnt.set(e,cnt.get(e)+1); k--; gave=true; } }
+    if(!gave) break; }
+  for(const [e,c] of cnt) if(c) e.textContent=stretched(W[e.dataset.i].raw,c);
+}
+new ResizeObserver(()=>{ clearTimeout(fitT); fitT=setTimeout(fitFont,120); }).observe(document.getElementById('textpane'));
+
+function setSt(i,st,heard){
+  const w=W[i]; if(!w) return;
+  w.st=st; w.heard=heard||'';
+  w.el.classList.remove('ok','bad','miss');
+  if(st) w.el.classList.add(st);
+  w.el.title = heard ? ('سُمِع: '+heard) : '';
+  if(w.ov){ w.ov.classList.remove('ok','bad','miss'); if(st) w.ov.classList.add(st); w.ov.title=w.el.title; }
+}
+
+let curEl=null, curOv=null, activeVerse=null, activeLines=[];
+function showCur(scroll=true){
+  if(curEl) curEl.classList.remove('cur');
+  if(curOv) curOv.classList.remove('cur');
+  const w=W[Math.min(pos,W.length-1)];
+  if(!w) return;
+  curEl = pos<W.length ? w.el : null;
+  curOv = pos<W.length ? w.ov||null : null;
+  if(curEl) curEl.classList.add('cur');
+  if(curOv) curOv.classList.add('cur');
+  const v=VERSES[w.verse-1];
+  if(v!==activeVerse){
+    activeVerse&&activeVerse.classList.remove('active'); v.classList.add('active'); activeVerse=v;
+    activeLines.forEach(e=>e.classList.remove('active'));
+    activeLines=LINEBOX[w.verse]||[]; activeLines.forEach(e=>e.classList.add('active'));
+  }
+  $('#stVerse').textContent=w.verse;
+  if(!scroll) return;
+  const inPages=document.body.classList.contains('pagemode');
+  const target=inPages ? (curOv||activeLines[0]) : curEl;
+  const pane=inPages ? $('#pageview') : $('#textpane');
+  if(target){
+    const r=target.getBoundingClientRect(), pr=pane.getBoundingClientRect();
+    if(r.top<pr.top+60 || r.bottom>pr.bottom-120) target.scrollIntoView({block:'center',behavior:'smooth'});
+  }
+}
+
+/* ---------- page view: the scanned pages themselves, coloured on top ---------- */
+let LAYOUT=null, LINEBOX=[];
+const measureCtx=document.createElement('canvas').getContext('2d');
+function tokWidth(s){ measureCtx.font='40px Amiri'; return Math.max(8,measureCtx.measureText(s).width); }
+const arNum=n=>n.toLocaleString('ar-EG',{useGrouping:false});
+// Place word boundaries inside one hemistich box: split by measured word widths,
+// then snap each boundary to the nearest blank column run of the scan.
+function wordBoxes(toks,x0,x1,gaps,withNumber,vn){
+  const items=toks.map(t=>({t,wd:tokWidth(t.raw)}));
+  if(withNumber) items.unshift({t:null,wd:tokWidth(arNum(vn)+'-')*0.9});
+  const sp=tokWidth(' ')*1.2, total=items.reduce((a,b)=>a+b.wd,0)+sp*(items.length-1);
+  const scale=(x1-x0)/total;
+  const G=gaps.map(g=>{ const [a,b]=g.split('-').map(Number); return {a,b,c:(a+b)/2,w:b-a+1,used:false}; });
+  const bounds=[x1]; let x=x1;
+  for(let k=0;k<items.length-1;k++){
+    x-=(items[k].wd+sp)*scale;
+    const pred=x+sp*scale/2;
+    let best=null,bs=Infinity;
+    for(const g of G){ if(g.used||g.c>=bounds[bounds.length-1]-4) continue;
+      const d=Math.abs(g.c-pred); if(d>60) continue;
+      const sc=d-Math.min(g.w,20)*0.8; if(sc<bs){bs=sc;best=g;} }
+    if(best){ best.used=true; G.forEach(g=>{ if(g.c>best.c) g.used=true; }); bounds.push(best.c); x=best.c-sp*scale/2; }
+    else bounds.push(pred);
+  }
+  bounds.push(x0);
+  const out=[];
+  items.forEach((it,k)=>{ if(it.t) out.push({t:it.t,r:bounds[k],l:bounds[k+1]}); });
+  return out;
+}
+function buildPages(){
+  if(!LAYOUT) return;
+  const pv=$('#pageview'); pv.innerHTML=''; LINEBOX=[];
+  W.forEach(w=>w.ov=null);
+  for(const pg of LAYOUT.pages){
+    const div=document.createElement('div'); div.className='pg'; div.style.aspectRatio=pg.w+'/'+pg.h; div.dataset.p=pg.p;
+    const img=document.createElement('img'); img.src=pg.img; img.loading='lazy'; img.alt='صفحة'; div.appendChild(img);
+    const pct=(v,t)=>(100*v/t).toFixed(3)+'%';
+    for(const [vn,part,x0,x1,y0,y1,gaps] of pg.b){
+      const toks=(VTOK[vn]||[])[part]; if(!toks) continue;
+      const pad=6;
+      const line=document.createElement('div'); line.className='oline';
+      Object.assign(line.style,{left:pct(x0-pad,pg.w),width:pct(x1-x0+2*pad,pg.w),top:pct(y0-pad,pg.h),height:pct(y1-y0+2*pad,pg.h)});
+      div.appendChild(line); (LINEBOX[vn]=LINEBOX[vn]||[]).push(line);
+      const boxes=wordBoxes(toks,x0,x1,gaps?String(gaps).split(',').filter(Boolean):[],part===0,vn);
+      for(const b of boxes){
+        if(b.t.i<0) continue;
+        const o=document.createElement('div'); o.className='ow'; o.dataset.i=b.t.i;
+        Object.assign(o.style,{left:pct(b.l-2,pg.w),width:pct(b.r-b.l+4,pg.w),top:pct(y0-pad,pg.h),height:pct(y1-y0+2*pad,pg.h)});
+        const w=W[b.t.i]; w.ov=o; if(w.st) o.classList.add(w.st); o.title=w.el.title;
+        div.appendChild(o);
+      }
+    }
+    pv.appendChild(div);
+  }
+}
+function setPageMode(on){
+  document.body.classList.toggle('pagemode',on);
+  $('#modeBtn').textContent=on?'النص المكتوب':'صفحات المتن';
+  if(!on) fitFont();
+  activeVerse=null; showCur(true); save();
+}
+
+/* ---------- alignment ---------- */
+const DEL=1.0, INS=0.7, SUB=1.15;
+function align(R,start){
+  const m=R.length, end=Math.min(W.length,start+m+6), n=end-start;
+  const D=[],B=[];
+  for(let i=0;i<=m;i++){ D.push(new Float64Array(n+1)); B.push(new Uint8Array(n+1)); }
+  for(let j=1;j<=n;j++){ D[0][j]=j*DEL; B[0][j]=2; }
+  for(let i=1;i<=m;i++){ D[i][0]=i*INS; B[i][0]=3;
+    for(let j=1;j<=n;j++){
+      const s=sim(R[i-1].n,W[start+j-1].n);
+      const d=D[i-1][j-1]+(s>=thr?(1-s)*0.5:SUB), del=D[i][j-1]+DEL, ins=D[i-1][j]+INS;
+      if(d<=del&&d<=ins){D[i][j]=d;B[i][j]=1;} else if(del<=ins){D[i][j]=del;B[i][j]=2;} else {D[i][j]=ins;B[i][j]=3;}
+      // one spoken word = two written words (e.g. a word split across the hemistichs: الْ | قِتَالُ)
+      if(j>=2){ const s2=sim(R[i-1].n,W[start+j-2].n+W[start+j-1].n);
+        if(s2>=thr){ const c=D[i-1][j-2]+(1-s2)*0.5+0.05; if(c<D[i][j]){D[i][j]=c;B[i][j]=4;} } }
+      // two spoken words = one written word
+      if(i>=2){ const s3=sim(R[i-2].n+R[i-1].n,W[start+j-1].n);
+        if(s3>=thr){ const c=D[i-2][j-1]+(1-s3)*0.5+0.05; if(c<D[i][j]){D[i][j]=c;B[i][j]=5;} } }
+    }
+  }
+  let bj=0; for(let j=1;j<=n;j++) if(D[m][j]<D[m][bj]) bj=j;
+  const ops=[]; let i=m,j=bj,matches=0;
+  while(i>0||j>0){
+    const b=B[i][j];
+    if(b===1){ const s=sim(R[i-1].n,W[start+j-1].n); const ok=s>=thr; if(ok) matches++;
+      ops.push({t:ok?'ok':'bad',e:start+j-1,r:R[i-1].raw}); i--; j--; }
+    else if(b===4){ matches++; ops.push({t:'ok',e:start+j-1},{t:'ok',e:start+j-2}); i--; j-=2; }
+    else if(b===5){ matches++; ops.push({t:'ok',e:start+j-1}); i-=2; j--; }
+    else if(b===2){ ops.push({t:'miss',e:start+j-1}); j--; }
+    else { ops.push({t:'ins',r:R[i-1].raw}); i--; }
+  }
+  ops.reverse();
+  return {ops,end:start+bj,matches};
+}
+function findAnchor(R){
+  const K=Math.min(4,R.length); if(K<3) return null;
+  let best=null,bs=0;
+  const lo=Math.max(0,pos-80), hi=Math.min(W.length-K,pos+800);
+  for(let k=lo;k<=hi;k++){
+    let s=0; for(let t=0;t<K;t++) if(sim(R[t].n,W[k+t].n)>=thr) s++;
+    if(s>bs || (s===bs && best!==null && Math.abs(k-pos)<Math.abs(best-pos))){bs=s;best=k;}
+  }
+  return bs>=K-1 ? best : null;
+}
+const toks=t=>t.split(/\s+/).map(raw=>({raw,n:norm(raw)})).filter(x=>x.n);
+
+/* ---------- handling recognised speech ---------- */
+function clearTent(){
+  document.querySelectorAll('.w.tent,.w.tcur,.ow.tent').forEach(e=>e.classList.remove('tent','tcur'));
+}
+function onInterim(t){
+  clearTent();
+  if(!t||pos>=W.length) return;
+  const R=toks(t); if(!R.length) return;
+  const res=align(R,pos);
+  for(const op of res.ops) if(op.t==='ok' && !W[op.e].st){ W[op.e].el.classList.add('tent'); W[op.e].ov&&W[op.e].ov.classList.add('tent'); }
+  if(W[res.end]) W[res.end].el.classList.add('tcur');
+}
+function onFinal(t){
+  clearTent();
+  let R=toks(t); if(!R.length||!W.length) return;
+  // self-correction: repeating the word just marked wrong fixes it
+  while(R.length && pos>0 && W[pos-1].st==='bad' && sim(R[0].n,W[pos-1].n)>=thr){ setSt(pos-1,'ok'); R.shift(); }
+  if(!R.length){ afterChange(); return; }
+  let res=align(R,pos);
+  if($('#autoJump').checked && R.length>=3 && res.matches<Math.ceil(R.length/3)){
+    const k=findAnchor(R);
+    if(k!==null && k!==pos){ pos=k; res=align(R,k); }
+  }
+  for(const op of res.ops){
+    if(op.t==='ok') setSt(op.e,'ok');
+    else if(op.t==='bad') setSt(op.e,'bad',op.r);
+    else if(op.t==='miss') setSt(op.e,'miss');
+  }
+  pos=res.end;
+  afterChange();
+}
+function afterChange(scroll=true){ showCur(scroll); updateStats(); save(); }
+
+function updateStats(){
+  let ok=0,bad=0,miss=0; const items=[];
+  W.forEach((w,i)=>{ if(w.st==='ok') ok++; else if(w.st==='bad'){bad++;items.push(i);} else if(w.st==='miss'){miss++;items.push(i);} });
+  $('#stOk').textContent=ok; $('#stBad').textContent=bad; $('#stMiss').textContent=miss;
+  const ul=$('#mistakes'); ul.innerHTML='';
+  for(const i of items.slice(-200).reverse()){
+    const w=W[i], li=document.createElement('li'); li.dataset.i=i;
+    li.innerHTML=`<span class="${w.st==='bad'?'s-bad':'s-miss'}"></span> <small></small>`;
+    li.firstChild.textContent=w.raw;
+    li.lastChild.textContent=`بيت ${w.verse}`+(w.heard?` — سُمِع: ${w.heard}`:' — سقط');
+    ul.appendChild(li);
+  }
+}
+
+/* ---------- speech recognition ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null, listening=false, lastFinal=-1;
+function msg(t){ const m=$('#msg'); m.textContent=t||''; m.style.display=t?'block':'none'; }
+function setMicUI(){ $('#mic').classList.toggle('live',listening); $('#micLabel').textContent=listening?'إيقاف':'ابدأ التسميع'; }
+function startRec(){
+  if(!SR){ msg('المتصفح لا يدعم التعرّف على الكلام. استخدم Google Chrome أو Microsoft Edge.'); return; }
+  if(location.protocol==='file:') msg('تنبيه: افتح الصفحة عبر http://localhost (شغّل serve.ps1) ليعمل الميكروفون بثبات.');
+  rec=new SR(); rec.lang=$('#lang').value; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
+  rec.onstart=()=>{ lastFinal=-1; };
+  rec.onresult=e=>{
+    let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const r=e.results[i], t=r[0].transcript.trim();
+      if(r.isFinal){ if(i>lastFinal){ lastFinal=i; addTranscript(t,true); onFinal(t); } }
+      else interim+=t+' ';
+    }
+    interim=interim.trim();
+    showHeard(interim);
+    addTranscript(interim,false);
+    onInterim(interim);
+  };
+  rec.onerror=e=>{
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){ listening=false; setMicUI(); msg('لم يُسمح باستخدام الميكروفون. اسمح به من شريط العنوان ثم أعد المحاولة.'); }
+    else if(e.error==='network'){
+      if(navigator.brave){ listening=false; setMicUI(); msg('متصفح Brave لا يدعم خدمة التعرّف على الكلام. افتح الصفحة في Google Chrome أو Microsoft Edge.'); }
+      else msg('خطأ في الشبكة: خدمة التعرّف على الكلام تحتاج اتصالًا بالإنترنت.');
+    }
+    else if(e.error==='language-not-supported'){ listening=false; setMicUI(); msg('هذه اللهجة غير مدعومة في هذا المتصفح، جرّب لهجة أخرى.'); }
+  };
+  rec.onend=()=>{ if(listening){ try{ rec.start(); }catch(_){} } else setMicUI(); };
+  listening=true; setMicUI(); msg('');
+  try{ rec.start(); }catch(_){}
+}
+function stopRec(){ listening=false; if(rec) try{ rec.stop(); }catch(_){} clearTent(); setMicUI(); }
+
+/* Inside a Claude artifact the page itself may not open the microphone; there Claude's own
+   dictation capability listens instead and hands the page the words. */
+const IN_ARTIFACT=!!(window.claude&&window.claude.use);
+let dict=null;
+if(IN_ARTIFACT){
+  setTimeout(()=>{ window.claude.use('dictation').then(d=>{
+    if(!d){ if(!SR) msg('التعرّف على الكلام غير متاح هنا. افتح نسخة GitHub Pages في Chrome أو Edge.'); return; }
+    dict=d; msg('');
+    d.onPartial(({text})=>{ showHeard(text); addTranscript(text,false); onInterim(text); });
+    d.onFinal(({text})=>{ const t=text.trim(); if(t){ addTranscript(t,true); onFinal(t); } });
+    d.onState(({state,reason})=>{
+      listening = state!=='idle'; setMicUI();
+      if(state==='idle'){ clearTent(); if(reason&&!['stopped','viewer_stopped','hidden'].includes(reason)) msg('توقّف الاستماع: '+reason); }
+    });
+  }).catch(()=>{}); },0);
+}
+$('#mic').onclick=()=>{
+  if(dict){
+    if(dict.active()){ dict.stop().catch(()=>{}); return; }
+    msg('');
+    dict.start({language:'ar'}).catch(e=>{
+      const c=e&&e.code;
+      if(c==='not_granted') msg('لم يُسمح بالإملاء الصوتي لهذه الصفحة.');
+      else if(c==='unavailable') msg('الإملاء الصوتي بالعربية غير متاح هنا. افتح نسخة GitHub Pages في Chrome أو Edge.');
+      else if(c!=='stopped'&&c!=='dismissed') msg('تعذّر بدء الاستماع ('+(c||'error')+').');
+    });
+    return;
+  }
+  listening?stopRec():startRec();
+};
+
+let heardFinal='';
+function showHeard(interim){
+  const hb=$('#heardbar'); hb.innerHTML='';
+  const f=document.createElement('span'); f.className='fin'; f.textContent=heardFinal.split(' ').slice(-14).join(' ');
+  hb.append(f,' ',interim);
+}
+function addTranscript(t,final){
+  const tr=$('#transcript');
+  let int=tr.querySelector('.int');
+  if(final){ if(int) int.remove(); if(!t) return;
+    heardFinal=(heardFinal+' '+t).trim();
+    tr.appendChild(document.createTextNode(t+' ')); showHeard('');
+  } else {
+    if(!int){ int=document.createElement('span'); int.className='int'; tr.appendChild(int); }
+    int.textContent=t;
+  }
+  tr.scrollTop=tr.scrollHeight;
+}
+$('#trClear').onclick=()=>{ $('#transcript').innerHTML=''; heardFinal=''; showHeard(''); };
+$('#manual').addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.value.trim()){ const t=e.target.value.trim(); addTranscript(t,true); onFinal(t); e.target.value=''; } });
+
+/* ---------- clicks ---------- */
+$('#pageview').addEventListener('click',e=>{
+  const i=e.target.classList.contains('ow') ? e.target.dataset.i : undefined; if(i===undefined) return;
+  pos=+i; clearTent(); afterChange(false);
+});
+$('#modeBtn').onclick=()=>{ if(!LAYOUT){ msg('لم يُعثر على ملف layout.json وصفحات المتن.'); return; } setPageMode(!document.body.classList.contains('pagemode')); };
+$('#textpane').addEventListener('click',e=>{
+  const i=e.target.dataset&&e.target.dataset.i; if(i===undefined) return;
+  pos=+i; clearTent(); afterChange(false);
+});
+$('#mistakes').addEventListener('click',e=>{
+  const li=e.target.closest('li'); if(!li) return;
+  pos=+li.dataset.i; afterChange();
+});
+$('#mistNext').onclick=()=>{
+  const i=W.findIndex((w,k)=>k>pos&&(w.st==='bad'||w.st==='miss'));
+  const j=i>=0?i:W.findIndex(w=>w.st==='bad'||w.st==='miss');
+  if(j>=0){ pos=j; afterChange(); }
+};
+$('#resetBtn').onclick=()=>{
+  if(!confirm('مسح كل الألوان والبدء من أول المتن؟')) return;
+  W.forEach((_,i)=>setSt(i,'')); pos=0; afterChange();
+  $('#textpane').scrollTop=0;
+};
+$('#hideBtn').onclick=()=>{ document.body.classList.toggle('hide'); $('#hideBtn').classList.toggle('on'); save(); };
+$('#sideBtn').onclick=()=>document.body.classList.toggle('showside');
+$('#thr').oninput=e=>{ thr=+e.target.value; $('#thrV').textContent=thr.toFixed(2); simCache.clear(); save(); };
+$('#fs').oninput=e=>{ document.documentElement.style.setProperty('--fs',e.target.value+'px'); fitFont(); save(); };
+$('#lang').onchange=()=>{ save(); if(listening){ stopRec(); setTimeout(startRec,300); } };
+$('#autoJump').onchange=save;
+
+/* ---------- persistence ---------- */
+function hash(s){ let h=0; for(let i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))|0; return h; }
+let saveT=null;
+function save(){
+  clearTimeout(saveT);
+  saveT=setTimeout(()=>{
+    const st=W.map(w=>w.st==='ok'?'o':w.st==='bad'?'b':w.st==='miss'?'m':'.').join('');
+    const heard={}; W.forEach((w,i)=>{ if(w.heard) heard[i]=w.heard; });
+    localStorage.setItem(STORE,JSON.stringify({
+      text:customText?text:null, h:hash(text), st, heard, pos,
+      thr, fs:$('#fs').value, lang:$('#lang').value, hide:document.body.classList.contains('hide'),
+      autoJump:$('#autoJump').checked, pdfPage, pdfScale, showPdf:document.body.classList.contains('showpdf'),
+      pageMode:document.body.classList.contains('pagemode')
+    }));
+  },300);
+}
+function load(){ try{ return JSON.parse(localStorage.getItem(STORE))||{}; }catch(_){ return {}; } }
+
+/* ---------- text editor ---------- */
+let customText=false, defaultText='';
+$('#editBtn').onclick=()=>{ $('#editor').value=text; $('#editDlg').showModal(); };
+$('#editCancel').onclick=()=>$('#editDlg').close();
+$('#editSave').onclick=()=>{
+  const t=$('#editor').value;
+  if(t!==text){ customText = t!==defaultText; render(t); if(LAYOUT) buildPages(); afterChange(); updateStats(); }
+  $('#editDlg').close();
+};
+$('#reloadDefault').onclick=()=>{ if(defaultText) $('#editor').value=defaultText; };
+$('#txtFile').onchange=async e=>{ const f=e.target.files[0]; if(f) $('#editor').value=(await f.text()).normalize('NFKC'); };
+
+/* ---------- PDF viewer (scanned pages) ---------- */
+let pdf=null, pdfPage=1, pdfScale=1.4, rendering=null;
+if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+async function openPdf(src){
+  if(!window.pdfjsLib){ $('#pdfempty').textContent='تعذّر تحميل مكتبة pdf.js (تحتاج اتصالًا بالإنترنت).'; return; }
+  try{
+    pdf=await pdfjsLib.getDocument(src).promise;
+    $('#pgCount').textContent=pdf.numPages; $('#pgNum').max=pdf.numPages;
+    $('#pdfempty').hidden=true; $('#pdfcanvas').hidden=false;
+    pdfPage=Math.min(Math.max(1,pdfPage),pdf.numPages); drawPage();
+  }catch(err){ $('#pdfempty').hidden=false; $('#pdfempty').textContent='لم يُعثر على matn.pdf. افتح ملف PDF من الزر أعلاه.'; }
+}
+async function drawPage(){
+  if(!pdf) return;
+  $('#pgNum').value=pdfPage;
+  const page=await pdf.getPage(pdfPage);
+  const vp=page.getViewport({scale:pdfScale*(window.devicePixelRatio||1)});
+  const c=$('#pdfcanvas'); c.width=vp.width; c.height=vp.height; c.style.width=(vp.width/(window.devicePixelRatio||1))+'px';
+  if(rendering) try{ rendering.cancel(); }catch(_){}
+  rendering=page.render({canvasContext:c.getContext('2d'),viewport:vp});
+  try{ await rendering.promise; }catch(_){}
+  save();
+}
+const goPage=p=>{ if(!pdf) return; pdfPage=Math.min(Math.max(1,p),pdf.numPages); drawPage(); $('#pdfwrap').scrollTop=0; };
+$('#pgNext').onclick=()=>goPage(pdfPage+1);
+$('#pgPrev').onclick=()=>goPage(pdfPage-1);
+$('#pgNum').onchange=e=>goPage(+e.target.value);
+$('#zoomIn').onclick=()=>{ pdfScale=Math.min(4,pdfScale*1.15); drawPage(); };
+$('#zoomOut').onclick=()=>{ pdfScale=Math.max(.4,pdfScale/1.15); drawPage(); };
+$('#pdfBtn').onclick=()=>{ document.body.classList.toggle('showpdf'); $('#pdfBtn').classList.toggle('on'); if(!pdf) openPdf('matn.pdf'); save(); };
+$('#pdfClose').onclick=()=>{ document.body.classList.remove('showpdf'); $('#pdfBtn').classList.remove('on'); save(); };
+$('#pdfFile').onchange=async e=>{ const f=e.target.files[0]; if(f){ pdfPage=1; openPdf({data:new Uint8Array(await f.arrayBuffer())}); } };
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input,textarea,select')||!document.body.classList.contains('showpdf')) return;
+  if(e.key==='PageDown') goPage(pdfPage+1); else if(e.key==='PageUp') goPage(pdfPage-1);
+});
+
+/* ---------- boot ---------- */
+(async function init(){
+  const s=load();
+  try{ const r=await fetch('matn.txt',{cache:'no-cache'}); if(r.ok) defaultText=(await r.text()).replace(/^﻿/,''); }catch(_){}
+  if(!defaultText) defaultText='# نص تجريبي — افتح «النص…» لإضافة المتن\nبدأت ببسم الله في النظم أولا * تبارك رحمانا رحيما وموئلا';
+  customText=!!s.text;
+  render(s.text||defaultText);
+  if(s.thr){ thr=+s.thr; $('#thr').value=thr; $('#thrV').textContent=thr.toFixed(2); }
+  if(s.fs){ $('#fs').value=s.fs; document.documentElement.style.setProperty('--fs',s.fs+'px'); }
+  if(s.lang) $('#lang').value=s.lang;
+  if(s.autoJump===false) $('#autoJump').checked=false;
+  if(s.hide){ document.body.classList.add('hide'); $('#hideBtn').classList.add('on'); }
+  if(s.pdfPage) pdfPage=s.pdfPage; if(s.pdfScale) pdfScale=s.pdfScale;
+  if(s.h===hash(text) && s.st && s.st.length===W.length){
+    const map={o:'ok',b:'bad',m:'miss'};
+    for(let i=0;i<W.length;i++){ const c=s.st[i]; if(map[c]) setSt(i,map[c],(s.heard||{})[i]); }
+    pos=Math.min(s.pos||0,W.length);
+  }
+  if(s.showPdf){ document.body.classList.add('showpdf'); $('#pdfBtn').classList.add('on'); openPdf('matn.pdf'); }
+  // the scanned pages with their word positions (layout.json); used only with the matn text it was built for
+  try{
+    const r=await fetch('layout.json',{cache:'no-cache'});
+    if(r.ok && !customText){ LAYOUT=await r.json(); try{ await document.fonts.load('40px Amiri'); }catch(_){} buildPages(); }
+  }catch(_){}
+  if(LAYOUT){ document.body.classList.toggle('pagemode', s.pageMode!==false); $('#modeBtn').textContent=document.body.classList.contains('pagemode')?'النص المكتوب':'صفحات المتن'; }
+  else $('#modeBtn').hidden=true;
+  fitFont(); document.fonts && document.fonts.ready.then(fitFont);
+  showCur(true); updateStats();
+  if(!SR && !IN_ARTIFACT) msg('المتصفح لا يدعم التعرّف على الكلام. استخدم Google Chrome أو Microsoft Edge.');
+  // the PDF side viewer only when matn.pdf is shipped with the app
+  fetch('matn.pdf').then(r=>{ if(!r.ok) $('#pdfBtn').hidden=true; try{ r.body&&r.body.cancel(); }catch(_){} }).catch(()=>{ $('#pdfBtn').hidden=true; });
+})();
+</script>
+</body>
+</html>
