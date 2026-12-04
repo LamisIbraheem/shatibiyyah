@@ -11,7 +11,7 @@
   :root{
     --bg:#f6f3ea; --paper:#fffdf7; --ink:#2b2620; --muted:#8a8172; --line:#e4dccb;
     --accent:#0f6b5c; --accent-2:#e6f2ef;
-    --ok:#1b8a3a; --bad:#cf2a1d; --miss:#d07a00; --tent:#5aa77a; --cur:#fff0b3;
+    --ok:#1b8a3a; --bad:#cf2a1d; --miss:#d07a00; --fix:#1f63c4; --tent:#5aa77a; --cur:#fff0b3;
     --fs:28px;
   }
   *{box-sizing:border-box}
@@ -31,7 +31,7 @@
   .spacer{flex:1}
   .stats{display:flex;gap:10px;font-size:13px}
   .stats b{font-weight:600}
-  .s-ok{color:var(--ok)} .s-bad{color:var(--bad)} .s-miss{color:var(--miss)}
+  .s-ok{color:var(--ok)} .s-bad{color:var(--bad)} .s-miss{color:var(--miss)} .s-fix{color:var(--fix)}
   #heardbar{padding:6px 14px;background:#fbf8ef;border-bottom:1px solid var(--line);min-height:34px;color:var(--muted);font-family:Amiri,serif;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #heardbar .fin{color:var(--ink)}
   #msg{padding:6px 14px;background:#fdecea;color:var(--bad);display:none}
@@ -68,13 +68,14 @@
   .w.ok{color:var(--ok)}
   .w.bad{color:var(--bad);text-decoration:underline wavy var(--bad);text-underline-offset:6px}
   .w.miss{color:var(--miss);text-decoration:underline dotted var(--miss);text-underline-offset:6px}
+  .w.fixed{color:var(--fix);text-decoration:underline dotted var(--fix);text-underline-offset:6px}
   .w.tent{color:var(--tent)}
   .w.cur{background:var(--cur);box-shadow:0 0 0 2px #f1d46a}
   .w.tcur{box-shadow:0 0 0 2px #cfe6d7}
   .nr{color:var(--muted)}
   /* memorization mode: hide words until recited */
-  body.hide .w:not(.ok):not(.bad):not(.miss):not(.tent){color:transparent;background:#efe9da;text-decoration:none}
-  body.hide .w.cur:not(.ok):not(.bad):not(.miss){background:var(--cur)}
+  body.hide .w:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tent){color:transparent;background:#efe9da;text-decoration:none}
+  body.hide .w.cur:not(.ok):not(.bad):not(.miss):not(.fixed){background:var(--cur)}
 
   /* page view: the scanned pages, with the ink recoloured by blend modes */
   #pageview{flex:1.2;min-width:0;overflow:auto;display:none;background:#e7e1d2;padding:14px 14px 140px}
@@ -89,12 +90,33 @@
   .ow.ok{background:#16873a;mix-blend-mode:lighten}
   .ow.bad{background:#d8261a;mix-blend-mode:lighten}
   .ow.miss{background:#e48a00;mix-blend-mode:lighten}
-  .ow.tent:not(.ok):not(.bad):not(.miss){background:#6fb58b;mix-blend-mode:lighten}
+  .ow.fixed{background:#1f63c4;mix-blend-mode:lighten}
+  .ow.tent:not(.ok):not(.bad):not(.miss):not(.fixed){background:#6fb58b;mix-blend-mode:lighten}
   .ow.cur{outline:3px solid #e9b500;outline-offset:1px}
-  .ow.cur:not(.ok):not(.bad):not(.miss){background:rgba(255,210,50,.55);mix-blend-mode:multiply}
+  .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed){background:rgba(255,210,50,.55);mix-blend-mode:multiply}
   .ow:hover{outline:2px dashed #0f6b5c}
-  body.hide .ow:not(.ok):not(.bad):not(.miss):not(.tent){background:#f3ecd8;mix-blend-mode:normal}
-  body.hide .ow.cur:not(.ok):not(.bad):not(.miss){background:#fbe39a;mix-blend-mode:normal}
+  body.hide .ow:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tent){background:#f3ecd8;mix-blend-mode:normal}
+  body.hide .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed){background:#fbe39a;mix-blend-mode:normal}
+
+  /* correction card */
+  #fixcard{display:none;position:fixed;z-index:25;left:50%;transform:translateX(-50%);bottom:22px;width:min(560px,94vw);
+           background:var(--paper);border:1px solid var(--line);border-top:5px solid var(--bad);border-radius:14px;
+           box-shadow:0 10px 30px rgba(0,0,0,.22);padding:10px 16px 12px;text-align:center}
+  #fixcard.show{display:block}
+  #fixcard.miss{border-top-color:var(--miss)} #fixcard.fixed{border-top-color:var(--fix)} #fixcard.ok{border-top-color:var(--ok)}
+  #fixClose{position:absolute;top:6px;left:8px;border:none;background:none;font-size:18px;color:var(--muted);cursor:pointer;padding:6px 10px}
+  .flabel{font-size:12px;color:var(--muted)}
+  #fixWord{font-family:Amiri,serif;font-size:38px;line-height:1.5;color:var(--accent);font-weight:700}
+  #fixHeard{font-size:13px;color:var(--bad);margin-bottom:6px}
+  #fixcard.fixed #fixHeard{color:var(--fix)} #fixcard.miss #fixHeard{color:var(--miss)}
+  #fixVerse{font-family:Amiri,serif;font-size:19px;line-height:1.9;border-top:1px dashed var(--line);padding-top:6px}
+  #fixVerse .fvn{color:var(--muted);font-size:14px}
+  #fixVerse .fhit{background:#fde3df;color:var(--bad);border-radius:5px;padding:0 3px;font-weight:700}
+  #fixcard.fixed .fhit{background:#e2ecfb;color:var(--fix)}
+  #fixVerse .f-ok{color:var(--ok)} #fixVerse .f-bad{color:var(--bad)} #fixVerse .f-miss{color:var(--miss)} #fixVerse .f-fixed{color:var(--fix)}
+  .fbtns{display:flex;gap:8px;justify-content:center;margin-top:8px}
+  .fbtns .btn{padding:8px 16px;font-size:14px}
+  body.hide #fixVerse span:not(.fvn):not(.fhit):not(.f-ok):not(.f-fixed){color:transparent;background:#efe9da;border-radius:4px}
 
   .tools{display:contents}
   button,.btn,.ow,.w{touch-action:manipulation}
@@ -113,6 +135,8 @@
     #mic{position:fixed;z-index:30;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
          padding:14px 28px;font-size:16px;box-shadow:0 6px 20px rgba(0,0,0,.28)}
     #heardbar{font-size:17px;padding:4px 10px;min-height:30px}
+    #fixcard{bottom:calc(86px + env(safe-area-inset-bottom));width:94vw}
+    #fixWord{font-size:34px}
     /* pages: crop the decorative frame so the verses are as large as possible */
     #pageview{padding:0 0 110px;overflow-x:hidden}
     .pg{max-width:none;margin:0 -8.5% 4px;box-shadow:none}
@@ -152,9 +176,18 @@
     <span class="s-ok">صحيح <b id="stOk">0</b></span>
     <span class="s-bad">خطأ <b id="stBad">0</b></span>
     <span class="s-miss">سقط <b id="stMiss">0</b></span>
+    <span class="s-fix">صُحِّح <b id="stFix">0</b></span>
   </div>
 </header>
 <div id="msg"></div>
+<div id="fixcard" role="dialog" aria-label="تصحيح">
+  <button id="fixClose" aria-label="إغلاق">✕</button>
+  <div class="flabel">الصواب</div>
+  <div id="fixWord"></div>
+  <div id="fixHeard"></div>
+  <div id="fixVerse"></div>
+  <div class="fbtns"><button class="btn" id="fixSay">استمع</button><button class="btn" id="fixRetry">أعد البيت</button></div>
+</div>
 <div id="heardbar">اضغط «ابدأ التسميع» ثم اقرأ من البيت المظلَّل. انقر أي كلمة لتبدأ منها.</div>
 <main>
   <section id="textpane"></section>
@@ -183,7 +216,7 @@
       <div class="row"><label>دقة المطابقة</label><input type="range" id="thr" min="0.4" max="0.95" step="0.01" value="0.82"><span id="thrV">0.82</span></div>
       <div class="row"><label>حجم الخط</label><input type="range" id="fs" min="18" max="48" step="1" value="28"></div>
       <div class="row"><label><input type="checkbox" id="autoJump" checked> القفز تلقائيًا إذا بدأتَ من موضع آخر</label></div>
-      <div class="legend"><span class="s-ok">صحيح</span><span class="s-bad">خطأ</span><span class="s-miss">سقط</span></div>
+      <div class="legend"><span class="s-ok">صحيح</span><span class="s-bad">خطأ</span><span class="s-miss">سقط</span><span class="s-fix">صُحِّح</span></div>
     </div>
     <div>
       <h3>إدخال يدوي (للتجربة)</h3>
@@ -370,10 +403,10 @@ new ResizeObserver(()=>{ clearTimeout(fitT); fitT=setTimeout(fitFont,120); }).ob
 function setSt(i,st,heard){
   const w=W[i]; if(!w) return;
   w.st=st; w.heard=heard||'';
-  w.el.classList.remove('ok','bad','miss');
+  w.el.classList.remove('ok','bad','miss','fixed');
   if(st) w.el.classList.add(st);
   w.el.title = heard ? ('سُمِع: '+heard) : '';
-  if(w.ov){ w.ov.classList.remove('ok','bad','miss'); if(st) w.ov.classList.add(st); w.ov.title=w.el.title; }
+  if(w.ov){ w.ov.classList.remove('ok','bad','miss','fixed'); if(st) w.ov.classList.add(st); w.ov.title=w.el.title; }
 }
 
 let curEl=null, curOv=null, activeVerse=null, activeLines=[];
@@ -497,6 +530,11 @@ function align(R,start){
     else { ops.push({t:'ins',r:R[i-1].raw}); i--; }
   }
   ops.reverse();
+  // one unmatched word at the very end of a phrase is a wrong word in place of the next expected one,
+  // not an extra word (otherwise a mistake right before a pause would go unnoticed)
+  if(ops.length && ops[ops.length-1].t==='ins' && (ops.length<2 || ops[ops.length-2].t!=='ins') && start+bj<W.length && matches>0){
+    const op=ops.pop(); ops.push({t:'bad',e:start+bj,r:op.r}); bj++;
+  }
   return {ops,end:start+bj,matches};
 }
 function findAnchor(R){
@@ -517,46 +555,101 @@ function clearTent(){
 }
 function onInterim(t){
   clearTent();
-  if(!t||pos>=W.length) return;
+  if(!t||pos>=W.length||Date.now()<ignoreUntil) return;
   const R=toks(t); if(!R.length) return;
   const res=align(R,pos);
   for(const op of res.ops) if(op.t==='ok' && !W[op.e].st){ W[op.e].el.classList.add('tent'); W[op.e].ov&&W[op.e].ov.classList.add('tent'); }
   if(W[res.end]) W[res.end].el.classList.add('tcur');
 }
+const WRONG=st=>st==='bad'||st==='miss'||st==='fixed';
+// a word recited right after having been wrong is "corrected" (blue), keeping what was heard before
+function markRight(i){ const w=W[i]; if(WRONG(w.st)) setSt(i,'fixed',w.heard); else setSt(i,'ok'); }
 function onFinal(t){
   clearTent();
+  if(Date.now()<ignoreUntil) return;                // the app's own voice (استمع), not the reciter
   let R=toks(t); if(!R.length||!W.length) return;
   // self-correction: repeating the word just marked wrong fixes it
-  while(R.length && pos>0 && W[pos-1].st==='bad' && sim(R[0].n,W[pos-1].n)>=thr){ setSt(pos-1,'ok'); R.shift(); }
-  if(!R.length){ afterChange(); return; }
+  while(R.length && pos>0 && W[pos-1].st==='bad' && sim(R[0].n,W[pos-1].n)>=thr){ markRight(pos-1); R.shift(); }
+  if(!R.length){ afterChange(); fixCardUpdate(); return; }
   let res=align(R,pos);
   if($('#autoJump').checked && R.length>=3 && res.matches<Math.ceil(R.length/3)){
     const k=findAnchor(R);
     if(k!==null && k!==pos){ pos=k; res=align(R,k); }
   }
+  let newBad=-1;
   for(const op of res.ops){
-    if(op.t==='ok') setSt(op.e,'ok');
-    else if(op.t==='bad') setSt(op.e,'bad',op.r);
-    else if(op.t==='miss') setSt(op.e,'miss');
+    if(op.t==='ok') markRight(op.e);
+    else if(op.t==='bad'){ setSt(op.e,'bad',op.r); newBad=op.e; }
+    else if(op.t==='miss'){ setSt(op.e,'miss'); if(newBad<0) newBad=op.e; }
   }
   pos=res.end;
   afterChange();
+  if(newBad>=0) showFix(newBad); else fixCardUpdate();
 }
 function afterChange(scroll=true){ showCur(scroll); updateStats(); save(); }
 
 function updateStats(){
-  let ok=0,bad=0,miss=0; const items=[];
-  W.forEach((w,i)=>{ if(w.st==='ok') ok++; else if(w.st==='bad'){bad++;items.push(i);} else if(w.st==='miss'){miss++;items.push(i);} });
-  $('#stOk').textContent=ok; $('#stBad').textContent=bad; $('#stMiss').textContent=miss;
+  let ok=0,bad=0,miss=0,fix=0; const items=[];
+  W.forEach((w,i)=>{ if(w.st==='ok') ok++; else if(w.st==='bad'){bad++;items.push(i);} else if(w.st==='miss'){miss++;items.push(i);} else if(w.st==='fixed'){fix++;items.push(i);} });
+  $('#stOk').textContent=ok; $('#stBad').textContent=bad; $('#stMiss').textContent=miss; $('#stFix').textContent=fix;
   const ul=$('#mistakes'); ul.innerHTML='';
   for(const i of items.slice(-200).reverse()){
     const w=W[i], li=document.createElement('li'); li.dataset.i=i;
-    li.innerHTML=`<span class="${w.st==='bad'?'s-bad':'s-miss'}"></span> <small></small>`;
+    li.innerHTML=`<span class="${w.st==='bad'?'s-bad':w.st==='miss'?'s-miss':'s-fix'}"></span> <small></small>`;
     li.firstChild.textContent=w.raw;
-    li.lastChild.textContent=`بيت ${w.verse}`+(w.heard?` — سُمِع: ${w.heard}`:' — سقط');
+    li.lastChild.textContent=`بيت ${w.verse}`+(w.heard?` — سُمِع: ${w.heard}`:' — سقط')+(w.st==='fixed'?' — صُحِّح':'');
     ul.appendChild(li);
   }
 }
+
+/* ---------- correction card ---------- */
+let ignoreUntil=0, fixIdx=-1;
+function verseWords(v){ const out=[]; (VTOK[v]||[]).forEach((half,h)=>{ if(h) out.push({sep:true}); half.forEach(t=>out.push(t)); }); return out; }
+function showFix(i){
+  const w=W[i]; if(!w) return; fixIdx=i;
+  const card=$('#fixcard');
+  card.className='show '+(w.st||'');
+  $('#fixWord').textContent=w.raw;
+  $('#fixHeard').textContent = w.st==='miss' ? 'لم تُقرأ هذه الكلمة (سقطت)'
+    : w.st==='fixed' ? ('صُحِّحت. كان المسموع أولًا: '+(w.heard||'—'))
+    : w.st==='bad' ? ('سُمِع: '+(w.heard||'—')) : 'قُرئت صحيحة';
+  const vv=$('#fixVerse'); vv.innerHTML='';
+  const num=document.createElement('span'); num.className='fvn'; num.textContent=arNum(w.verse)+' '; vv.appendChild(num);
+  for(const t of verseWords(w.verse)){
+    if(t.sep){ vv.appendChild(document.createTextNode('   ')); continue; }
+    const s=document.createElement('span'); s.textContent=t.raw+' ';
+    if(t.i===i) s.className='fhit'; else if(t.i>=0 && W[t.i].st) s.className='f-'+W[t.i].st;
+    vv.appendChild(s);
+  }
+  $('#fixSay').hidden=!('speechSynthesis' in window);
+}
+let fixT=null;
+function fixCardUpdate(){
+  if(fixIdx<0 || !$('#fixcard').classList.contains('show')) return;
+  const i=fixIdx; showFix(i);
+  // once the word has been recited right, show that briefly, then get out of the way
+  if(W[i].st==='fixed'||W[i].st==='ok'){ clearTimeout(fixT); fixT=setTimeout(()=>{ if(fixIdx===i) hideFix(); },2500); }
+}
+function hideFix(){ $('#fixcard').className=''; fixIdx=-1; }
+function sayArabic(text){
+  if(!('speechSynthesis' in window)) return;
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text); u.lang='ar-SA'; u.rate=0.8;
+    const v=speechSynthesis.getVoices().find(v=>/^ar/i.test(v.lang)); if(v) u.voice=v;
+    // while the phone speaks, the microphone would hear it: ignore what it hears until shortly after
+    ignoreUntil=Date.now()+60000;
+    u.onend=u.onerror=()=>{ ignoreUntil=Date.now()+700; };
+    speechSynthesis.speak(u);
+  }catch(_){ ignoreUntil=0; }
+}
+$('#fixClose').onclick=hideFix;
+$('#fixSay').onclick=()=>{ if(fixIdx>=0) sayArabic(W[fixIdx].raw); };
+$('#fixRetry').onclick=()=>{
+  if(fixIdx<0) return;
+  const v=W[fixIdx].verse; pos=W.findIndex(w=>w.verse===v); clearTent(); afterChange();
+  $('#fixHeard').textContent='اقرأ البيت من أوله…';
+};
 
 /* ---------- speech recognition ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -683,18 +776,24 @@ $('#trClear').onclick=()=>{ $('#transcript').innerHTML=''; heardFinal=''; showHe
 $('#manual').addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.value.trim()){ const t=e.target.value.trim(); addTranscript(t,true); onFinal(t); e.target.value=''; } });
 
 /* ---------- clicks ---------- */
+// tapping a word: a wrong, skipped or corrected word opens its correction; any other word becomes the start point
+function wordTapped(i){
+  if(WRONG(W[i].st)){ showFix(i); return; }
+  pos=i; clearTent(); afterChange(false);
+}
 $('#pageview').addEventListener('click',e=>{
   const i=e.target.classList.contains('ow') ? e.target.dataset.i : undefined; if(i===undefined) return;
-  pos=+i; clearTent(); afterChange(false);
+  wordTapped(+i);
 });
 $('#modeBtn').onclick=()=>{ if(!LAYOUT){ msg('لم يُعثر على ملف layout.json وصفحات المتن.'); return; } setPageMode(!document.body.classList.contains('pagemode')); };
 $('#textpane').addEventListener('click',e=>{
   const i=e.target.dataset&&e.target.dataset.i; if(i===undefined) return;
-  pos=+i; clearTent(); afterChange(false);
+  wordTapped(+i);
 });
 $('#mistakes').addEventListener('click',e=>{
   const li=e.target.closest('li'); if(!li) return;
-  pos=+li.dataset.i; afterChange();
+  const i=+li.dataset.i; const v=W[i].verse;
+  pos=W.findIndex(w=>w.verse===v); afterChange(); showFix(i);
 });
 $('#mistNext').onclick=()=>{
   const i=W.findIndex((w,k)=>k>pos&&(w.st==='bad'||w.st==='miss'));
@@ -703,7 +802,7 @@ $('#mistNext').onclick=()=>{
 };
 $('#resetBtn').onclick=()=>{
   if(!confirm('مسح كل الألوان والبدء من أول المتن؟')) return;
-  W.forEach((_,i)=>setSt(i,'')); pos=0; afterChange();
+  W.forEach((_,i)=>setSt(i,'')); pos=0; hideFix(); afterChange();
   $('#textpane').scrollTop=0;
 };
 $('#hideBtn').onclick=()=>{ document.body.classList.toggle('hide'); $('#hideBtn').classList.toggle('on'); save(); };
@@ -719,7 +818,7 @@ let saveT=null;
 function save(){
   clearTimeout(saveT);
   saveT=setTimeout(()=>{
-    const st=W.map(w=>w.st==='ok'?'o':w.st==='bad'?'b':w.st==='miss'?'m':'.').join('');
+    const st=W.map(w=>w.st==='ok'?'o':w.st==='bad'?'b':w.st==='miss'?'m':w.st==='fixed'?'f':'.').join('');
     const heard={}; W.forEach((w,i)=>{ if(w.heard) heard[i]=w.heard; });
     localStorage.setItem(STORE,JSON.stringify({
       text:customText?text:null, h:hash(text), st, heard, pos,
@@ -794,7 +893,7 @@ document.addEventListener('keydown',e=>{
   if(s.hide){ document.body.classList.add('hide'); $('#hideBtn').classList.add('on'); }
   if(s.pdfPage) pdfPage=s.pdfPage; if(s.pdfScale) pdfScale=s.pdfScale;
   if(s.h===hash(text) && s.st && s.st.length===W.length){
-    const map={o:'ok',b:'bad',m:'miss'};
+    const map={o:'ok',b:'bad',m:'miss',f:'fixed'};
     for(let i=0;i<W.length;i++){ const c=s.st[i]; if(map[c]) setSt(i,map[c],(s.heard||{})[i]); }
     pos=Math.min(s.pos||0,W.length);
   }
