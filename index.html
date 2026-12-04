@@ -803,7 +803,17 @@ $('#listenBtn').onclick=()=>{
   if(listening){ if(dict){ dictNoReview=true; dict.stop().catch(()=>{}); } else stopRec(false); }
   listenFrom(curVerse());
 };
-$('#fixClose').onclick=()=>{ if(sheikhMode==='card') stopSheikh(); hideFix(); reviewList=null; };
+// closing the card (when not reciting at that moment) puts the yellow box at the start of the
+// verse after the card's one, ready for the next recitation
+$('#fixClose').onclick=()=>{
+  const v = fixIdx>=0 ? W[fixIdx].verse : 0;
+  if(sheikhMode==='card') stopSheikh();
+  hideFix(); reviewList=null;
+  if(v && !listening){
+    const next=W.findIndex(w=>w.verse===v+1);
+    if(next>=0){ pos=next; clearTent(); afterChange(true); }
+  }
+};
 
 /* moving between mistakes: during a review (after stopping) through that session's mistakes,
    otherwise through every mistake still on the page, in the order of the matn */
