@@ -71,7 +71,6 @@
   .w.fixed{color:var(--fix);text-decoration:underline dotted var(--fix);text-underline-offset:6px}
   .w.tent{color:var(--tent)}
   .w.cur{background:var(--cur);box-shadow:0 0 0 2px #f1d46a}
-  .w.tcur{box-shadow:0 0 0 2px #cfe6d7}
   .nr{color:var(--muted)}
   /* memorization mode: hide words until recited */
   body.hide .w:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tent){color:transparent;background:#efe9da;text-decoration:none}
@@ -95,6 +94,13 @@
   .ow.cur{outline:3px solid #e9b500;outline-offset:1px}
   .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed){background:rgba(255,210,50,.55);mix-blend-mode:multiply}
   .ow:hover{outline:2px dashed #0f6b5c}
+  /* the yellow box following the live guess */
+  .ow.tcur{outline:3px solid #e9b500;outline-offset:1px}
+  .ow.tcur:not(.ok):not(.bad):not(.miss):not(.fixed){background:rgba(255,210,50,.55);mix-blend-mode:multiply}
+  body.tentative .ow.cur{outline:none}
+  body.tentative .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tent){background:transparent}
+  body.tentative .w.cur{background:none;box-shadow:none}
+  .w.tcur{background:var(--cur);box-shadow:0 0 0 2px #f1d46a}
   body.hide .ow:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tent){background:#f3ecd8;mix-blend-mode:normal}
   body.hide .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed){background:#fbe39a;mix-blend-mode:normal}
 
@@ -577,15 +583,29 @@ const toks=t=>t.split(/\s+/).map(raw=>({raw,n:norm(raw)})).filter(x=>x.n);
 
 /* ---------- handling recognised speech ---------- */
 function clearTent(){
-  document.querySelectorAll('.w.tent,.w.tcur,.ow.tent').forEach(e=>e.classList.remove('tent','tcur'));
+  document.querySelectorAll('.w.tent,.w.tcur,.ow.tent,.ow.tcur').forEach(e=>e.classList.remove('tent','tcur'));
+  document.body.classList.remove('tentative');
 }
+// While a phrase is still being spoken, the yellow box moves on with the live guess, so it keeps up
+// with the reciter; the settled result then fixes the colours and the position.
+let tentScrollT=0;
 function onInterim(t){
   clearTent();
   if(!t||pos>=W.length||Date.now()<ignoreUntil) return;
   const R=toks(t); if(!R.length) return;
   const res=align(R,pos);
+  if(!res.matches) return;                     // nothing recognisable yet: leave the box where it is
   for(const op of res.ops) if(op.t==='ok' && !W[op.e].st){ W[op.e].el.classList.add('tent'); W[op.e].ov&&W[op.e].ov.classList.add('tent'); }
-  if(W[res.end]) W[res.end].el.classList.add('tcur');
+  const w=W[Math.min(res.end,W.length-1)];
+  if(w && res.end>pos){
+    w.el.classList.add('tcur'); w.ov&&w.ov.classList.add('tcur'); document.body.classList.add('tentative');
+    const el=document.body.classList.contains('pagemode') ? w.ov : w.el, now=Date.now();
+    if(el && now-tentScrollT>700){
+      const pane=document.body.classList.contains('pagemode')?$('#pageview'):$('#textpane');
+      const r=el.getBoundingClientRect(), pr=pane.getBoundingClientRect();
+      if(r.top<pr.top+60||r.bottom>pr.bottom-160){ tentScrollT=now; el.scrollIntoView({block:'center',behavior:'smooth'}); }
+    }
+  }
 }
 const WRONG=st=>st==='bad'||st==='miss'||st==='fixed';
 // a word recited right after having been wrong is "corrected" (blue), keeping what was heard before
@@ -702,21 +722,44 @@ function stopSheikh(){
   if(!listening) showHeard('');
   ignoreUntil=Math.min(ignoreUntil,Date.now()+700);
 }
-function playSheikh(v,mode='card',onEnd=null){
-  const r=sheikhFor(v); if(!r) return;
-  const [file,a,b]=r, src=RECIT.base+String(file).padStart(3,'0')+RECIT.ext;
+// a verse's own stretch of audio: cut at the middle of the pause it shares with the verse
+// before and the verse after, so it neither starts with the last sound of the previous verse
+// nor ends with the first sound of the next
+function verseBounds(v){
+  const r=sheikhFor(v); if(!r) return null;
+  let [file,a,b]=r; const p=sheikhFor(v-1), n=sheikhFor(v+1);
+  if(p && p[0]===file) a=Math.max(a,(p[2]+a)/2);
+  if(n && n[0]===file) b=Math.min(b,(b+n[1])/2);
+  return [file,a,b];
+}
+function playSheikh(v,mode='card',onEnd=null,endAt=null){
+  const r=verseBounds(v); if(!r) return;
+  const [file,a,b0]=r, b=endAt??b0, src=RECIT.base+String(file).padStart(3,'0')+RECIT.ext;
   if(!sheikh){
     sheikh=new Audio(); sheikh.preload='auto';
     sheikh.addEventListener('timeupdate',()=>{
       const t=sheikh.currentTime, p=Math.max(0,Math.min(1,(t-sheikhStart)/(sheikhEnd-sheikhStart)));
       $('#fixAudio .abar i').style.width=(p*100)+'%';
-      if(t>=sheikhEnd && sheikhMode){ const cb=sheikhOnEnd; if(cb){ sheikhOnEnd=null; cb(); } else stopSheikh(); }
     });
+    // the browser reports the position only ~4 times a second, late enough to let the next verse's
+    // first sound through: watch it closely while playing
+    let watch=null;
+    const check=()=>{ if(sheikh.paused||!sheikhMode) return; if(sheikh.currentTime>=sheikhEnd-0.03){ const cb=sheikhOnEnd; if(cb){ sheikhOnEnd=null; cb(); } else stopSheikh(); } };
+    sheikh.addEventListener('playing',()=>{ clearInterval(watch); watch=setInterval(check,30); });
+    sheikh.addEventListener('pause',()=>clearInterval(watch));
     sheikh.addEventListener('ended',()=>{ const cb=sheikhOnEnd; if(cb){ sheikhOnEnd=null; cb(); } else stopSheikh(); });
     sheikh.addEventListener('error',()=>{ stopSheikh(); msg('تعذّر تحميل تسجيل الشيخ (يحتاج اتصالًا بالإنترنت).'); });
   }
   sheikhMode=mode; sheikhVerse=v; sheikhOnEnd=onEnd; sheikhStart=a; sheikhEnd=b;
-  const go=()=>{ try{ sheikh.currentTime=a; }catch(_){} const p=sheikh.play(); if(p&&p.catch) p.catch(()=>stopSheikh()); };
+  // jump first and start playing only once the jump has landed: phones otherwise sound a moment
+  // of the old position (heard as a repeated first letter)
+  const go=()=>{
+    try{ sheikh.pause(); }catch(_){}
+    const start=()=>{ const p=sheikh.play(); if(p&&p.catch) p.catch(()=>stopSheikh()); };
+    if(Math.abs(sheikh.currentTime-a)<0.03){ start(); return; }
+    sheikh.addEventListener('seeked',start,{once:true});
+    try{ sheikh.currentTime=a; }catch(_){ sheikh.removeEventListener('seeked',start); start(); }
+  };
   if(mode==='card'){ $('#fixAudio').hidden=false; $('#fixAudio .abar i').style.width='0'; $('#fixAudioInfo').textContent=RECIT.reciter+' — البيت '+arNum(v); }
   else { markPlaying(v); if(!listening) $('#heardbar').textContent='▶ '+RECIT.reciter+' — البيت '+arNum(v); }
   sheikhUI();
@@ -738,11 +781,21 @@ $('#playBtn').onclick=()=>{
   playSheikh(curVerse(),'verse');
 };
 // listen mode: verse after verse from the current one, the page following along
-function listenFrom(v){
-  if(v>VERSES.length){ stopSheikh(); return; }
+// Within one file of the recording the audio simply keeps playing from verse to verse (no jump
+// back, which would repeat the start of each verse); only the highlight moves on, at the pause
+// between the two verses. A jump happens only where a new file starts.
+function listenFrom(v,jump=true){
+  if(v>VERSES.length || !sheikhFor(v)){ stopSheikh(); return; }
   const target=(LINEBOX[v]||[])[0]||VERSES[v-1];
   if(target){ const pane=document.body.classList.contains('pagemode')?$('#pageview'):$('#textpane'); const r=target.getBoundingClientRect(), pr=pane.getBoundingClientRect(); if(r.top<pr.top+60||r.bottom>pr.bottom-140) target.scrollIntoView({block:'center',behavior:'smooth'}); }
-  playSheikh(v,'listen',()=>listenFrom(v+1));
+  const cur=verseBounds(v), nxt=sheikhFor(v+1), same=!!nxt && nxt[0]===cur[0];
+  // where this verse hands over to the next: the middle of the pause between them
+  const handover=cur[2];
+  const onEnd=()=>listenFrom(v+1, !same);
+  if(jump){ playSheikh(v,'listen',onEnd,handover); return; }
+  sheikhVerse=v; sheikhStart=sheikhEnd; sheikhEnd=handover; sheikhOnEnd=onEnd;
+  markPlaying(v); if(!listening) $('#heardbar').textContent='▶ '+RECIT.reciter+' — البيت '+arNum(v);
+  ignoreUntil=Date.now()+((handover-sheikhStart)+3)*1000;
 }
 $('#listenBtn').onclick=()=>{
   if(!RECIT){ msg('تسجيل الشيخ غير متاح هنا. افتح نسخة GitHub Pages.'); return; }
@@ -777,10 +830,20 @@ function reviewAfterStop(){
   reviewList=L; const i=L[0]; const v=W[i].verse; pos=W.findIndex(w=>w.verse===v); afterChange(); showFix(i);
 }
 $('#fixSay').onclick=()=>{ if(fixIdx>=0) sayArabic(W[fixIdx].raw); };
+// "repeat the verse": close the card, go to the start of the verse and listen
 $('#fixRetry').onclick=()=>{
   if(fixIdx<0) return;
-  const v=W[fixIdx].verse; pos=W.findIndex(w=>w.verse===v); clearTent(); afterChange();
-  $('#fixHeard').textContent='اقرأ البيت من أوله…';
+  const v=W[fixIdx].verse;
+  if(sheikhMode) stopSheikh();
+  hideFix();
+  pos=W.findIndex(w=>w.verse===v); clearTent(); afterChange(true);
+  if(listening){
+    // a fresh speech session, so repeating words already said is not taken for an echo of them
+    if(rec && !dict){ newSession(); try{ rec.abort(); }catch(_){} }
+  } else {
+    keepSessionOnce=true; $('#mic').click(); keepSessionOnce=false;  // still inside the tap, so the microphone may start
+  }
+  if(!dict) $('#heardbar').textContent='اقرأ البيت '+arNum(v)+' من أوله…';
 };
 
 /* ---------- speech recognition ---------- */
@@ -815,7 +878,8 @@ function stopRec(review=true){
   if(review && $('#reviewStop').checked) reviewAfterStop();
 }
 // a new recitation: forget the last session's mistakes and anything the sheikh is playing
-function sessionStart(){ sessMist=new Set(); reviewList=null; if(sheikhMode) stopSheikh(); }
+let keepSessionOnce=false;   // set by "repeat the verse" in a review: the review's mistakes carry on
+function sessionStart(){ if(keepSessionOnce){ keepSessionOnce=false; } else { sessMist=new Set(); reviewList=null; } if(sheikhMode) stopSheikh(); }
 
 /* Results. Desktop Chrome sends each settled phrase once. Chrome on Android (and Safari on
    iPhone) often send phrases that repeat what was already said in this session, or the same
@@ -824,13 +888,32 @@ const IS_MOBILE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigato
 let sess={idx:-1,done:[],last:''};
 function newSession(){ sess={idx:-1,done:[],last:''}; }
 function startsWithToks(a,b){ if(b.length>a.length) return false; for(let k=0;k<b.length;k++) if(a[k].n!==b[k].n) return false; return true; }
+// How many words at the start of T repeat what this session already settled (done)? Android also
+// revises earlier words, so this is a loose match: the prefix of T closest to done, accepted when
+// at most ~30% of its words differ. Returns that prefix length, or -1 when T is all new.
+function repeatedPrefix(T,done){
+  const m=done.length, n=T.length; if(!m||!n) return -1;
+  if(startsWithToks(T,done)) return m;                    // the usual case, exactly repeated
+  // edit distance between done and each prefix of T, kept to a band around the diagonal
+  // (a revision changes a few words, it does not shift the text far), so long sessions stay fast
+  const B=12, INF=1e9;
+  let prev=new Array(n+1).fill(INF); for(let j=0;j<=Math.min(n,B);j++) prev[j]=j;
+  for(let i=1;i<=m;i++){
+    const cur=new Array(n+1).fill(INF); if(i<=B) cur[0]=i;
+    for(let j=Math.max(1,i-B);j<=Math.min(n,i+B);j++){ const s=sim(done[i-1].n,T[j-1].n)>=0.7?0:1; cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+s); }
+    prev=cur;
+  }
+  let bj=0; for(let j=1;j<=n;j++) if(prev[j]<prev[bj] || (prev[j]===prev[bj] && Math.abs(j-m)<Math.abs(bj-m))) bj=j;
+  return prev[bj] <= Math.max(1,Math.floor(m*0.3)) && bj>=Math.min(m,n)*0.6 ? bj : -1;
+}
 function newWords(t){
   const T=toks(t);
   if(!IS_MOBILE) return T;
   const key=T.map(x=>x.n).join(' ');
   if(key===sess.last) return [];                          // the same phrase again
   sess.last=key;
-  if(sess.done.length && startsWithToks(T,sess.done)){ const rest=T.slice(sess.done.length); sess.done=T; return rest; }
+  const k=repeatedPrefix(T,sess.done);
+  if(k>=0){ const rest=T.slice(k); sess.done=T; return rest; }
   sess.done=sess.done.concat(T);
   return T;
 }
@@ -847,7 +930,7 @@ function handleResults(e){
   }
   interim=interim.trim();
   // on phones the live guess may also repeat the words already settled: drop them
-  if(IS_MOBILE && interim && sess.done.length){ const I=toks(interim); if(startsWithToks(I,sess.done)) interim=I.slice(sess.done.length).map(x=>x.raw).join(' '); }
+  if(IS_MOBILE && interim && sess.done.length){ const I=toks(interim), k=repeatedPrefix(I,sess.done); if(k>=0) interim=I.slice(k).map(x=>x.raw).join(' '); }
   showHeard(interim);
   addTranscript(interim,false);
   onInterim(interim);
