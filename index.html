@@ -96,6 +96,34 @@
   body.hide .ow:not(.ok):not(.bad):not(.miss):not(.tent){background:#f3ecd8;mix-blend-mode:normal}
   body.hide .ow.cur:not(.ok):not(.bad):not(.miss){background:#fbe39a;mix-blend-mode:normal}
 
+  .tools{display:contents}
+  button,.btn,.ow,.w{touch-action:manipulation}
+
+  /* ---------- phones ---------- */
+  @media (max-width:700px){
+    body{font-size:13px}
+    header{padding:6px 10px;gap:6px}
+    header h1{font-size:19px;margin:0}
+    header .spacer{display:none}
+    .stats{margin-inline-start:auto;gap:8px;font-size:12px}
+    .tools{display:flex;gap:6px;width:100%;order:5;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+    .tools::-webkit-scrollbar{display:none}
+    .tools .btn{flex:none;padding:6px 10px;font-size:12.5px;border-radius:999px}
+    /* the start button floats where the thumb is */
+    #mic{position:fixed;z-index:30;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+         padding:14px 28px;font-size:16px;box-shadow:0 6px 20px rgba(0,0,0,.28)}
+    #heardbar{font-size:17px;padding:4px 10px;min-height:30px}
+    /* pages: crop the decorative frame so the verses are as large as possible */
+    #pageview{padding:0 0 110px;overflow-x:hidden}
+    .pg{max-width:none;margin:0 -8.5% 4px;box-shadow:none}
+    /* typed text: the two hemistichs one under the other */
+    #textpane{padding:10px 10px 110px}
+    .verse{grid-template-columns:26px minmax(0,1fr);column-gap:8px;padding:2px 4px}
+    .verse .shatr+.shatr{grid-column:2;padding-inline-start:14%}
+    aside{padding-bottom:90px}
+    dialog textarea{height:55vh;font-size:16px}
+  }
+
   dialog{border:none;border-radius:12px;padding:0;width:min(900px,94vw);box-shadow:0 10px 40px rgba(0,0,0,.25)}
   dialog .dh{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   dialog .dh h2{margin:0;font-size:16px;flex:1}
@@ -110,12 +138,14 @@
 <header>
   <h1>تسميع الشاطبية</h1>
   <button id="mic" title="ابدأ/أوقف الاستماع"><span class="dot"></span><span id="micLabel">ابدأ التسميع</span></button>
+  <div class="tools">
   <button class="btn" id="modeBtn" title="التبديل بين صفحات المتن المصوّرة والنص المكتوب">النص المكتوب</button>
   <button class="btn" id="hideBtn" title="إخفاء النص حتى يُسمَّع (وضع الحفظ)">إخفاء النص</button>
   <button class="btn" id="pdfBtn" title="عرض صفحات ملف PDF بجوار النص">عرض الـPDF</button>
   <button class="btn" id="editBtn">النص…</button>
   <button class="btn" id="resetBtn" title="مسح الألوان والعودة إلى أول المتن">إعادة</button>
   <button class="btn" id="sideBtn">اللوحة</button>
+  </div>
   <div class="spacer"></div>
   <div class="stats">
     <span>البيت <b id="stVerse">1</b></span>
@@ -537,19 +567,8 @@ function startRec(){
   if(!SR){ msg('المتصفح لا يدعم التعرّف على الكلام. استخدم Google Chrome أو Microsoft Edge.'); return; }
   if(location.protocol==='file:') msg('تنبيه: افتح الصفحة عبر http://localhost (شغّل serve.ps1) ليعمل الميكروفون بثبات.');
   rec=new SR(); rec.lang=$('#lang').value; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
-  rec.onstart=()=>{ lastFinal=-1; };
-  rec.onresult=e=>{
-    let interim='';
-    for(let i=e.resultIndex;i<e.results.length;i++){
-      const r=e.results[i], t=r[0].transcript.trim();
-      if(r.isFinal){ if(i>lastFinal){ lastFinal=i; addTranscript(t,true); onFinal(t); } }
-      else interim+=t+' ';
-    }
-    interim=interim.trim();
-    showHeard(interim);
-    addTranscript(interim,false);
-    onInterim(interim);
-  };
+  rec.onstart=()=>{ newSession(); };
+  rec.onresult=handleResults;
   rec.onerror=e=>{
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){ listening=false; setMicUI(); msg('لم يُسمح باستخدام الميكروفون. اسمح به من شريط العنوان ثم أعد المحاولة.'); }
     else if(e.error==='network'){
@@ -558,11 +577,57 @@ function startRec(){
     }
     else if(e.error==='language-not-supported'){ listening=false; setMicUI(); msg('هذه اللهجة غير مدعومة في هذا المتصفح، جرّب لهجة أخرى.'); }
   };
-  rec.onend=()=>{ if(listening){ try{ rec.start(); }catch(_){} } else setMicUI(); };
-  listening=true; setMicUI(); msg('');
+  rec.onend=()=>{
+    if(!listening){ setMicUI(); return; }
+    // the browser stops after a pause (often on phones): carry on listening
+    try{ rec.start(); }catch(_){ listening=false; setMicUI(); releaseWake(); msg('توقّف الاستماع. اضغط «ابدأ التسميع» للمتابعة.'); }
+  };
+  listening=true; setMicUI(); msg(''); keepAwake();
   try{ rec.start(); }catch(_){}
 }
-function stopRec(){ listening=false; if(rec) try{ rec.stop(); }catch(_){} clearTent(); setMicUI(); }
+function stopRec(){ listening=false; if(rec) try{ rec.stop(); }catch(_){} clearTent(); setMicUI(); releaseWake(); }
+
+/* Results. Desktop Chrome sends each settled phrase once. Chrome on Android (and Safari on
+   iPhone) often send phrases that repeat what was already said in this session, or the same
+   phrase twice; there only the words not yet seen are used. */
+const IS_MOBILE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let sess={idx:-1,done:[],last:''};
+function newSession(){ sess={idx:-1,done:[],last:''}; }
+function startsWithToks(a,b){ if(b.length>a.length) return false; for(let k=0;k<b.length;k++) if(a[k].n!==b[k].n) return false; return true; }
+function newWords(t){
+  const T=toks(t);
+  if(!IS_MOBILE) return T;
+  const key=T.map(x=>x.n).join(' ');
+  if(key===sess.last) return [];                          // the same phrase again
+  sess.last=key;
+  if(sess.done.length && startsWithToks(T,sess.done)){ const rest=T.slice(sess.done.length); sess.done=T; return rest; }
+  sess.done=sess.done.concat(T);
+  return T;
+}
+function handleResults(e){
+  let interim='';
+  for(let i=e.resultIndex;i<e.results.length;i++){
+    const r=e.results[i], t=r[0].transcript.trim();
+    if(r.isFinal){
+      if(!IS_MOBILE){ if(i<=sess.idx) continue; sess.idx=i; }
+      const W2=newWords(t); if(!W2.length) continue;
+      const s=W2.map(x=>x.raw).join(' ');
+      addTranscript(s,true); onFinal(s);
+    } else interim+=t+' ';
+  }
+  interim=interim.trim();
+  // on phones the live guess may also repeat the words already settled: drop them
+  if(IS_MOBILE && interim && sess.done.length){ const I=toks(interim); if(startsWithToks(I,sess.done)) interim=I.slice(sess.done.length).map(x=>x.raw).join(' '); }
+  showHeard(interim);
+  addTranscript(interim,false);
+  onInterim(interim);
+}
+
+/* keep the phone's screen on while reciting */
+let wake=null;
+async function keepAwake(){ try{ if('wakeLock' in navigator && !wake){ wake=await navigator.wakeLock.request('screen'); wake.addEventListener('release',()=>{ wake=null; }); } }catch(_){} }
+function releaseWake(){ try{ wake&&wake.release(); }catch(_){} wake=null; }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && listening) keepAwake(); });
 
 /* Inside a Claude artifact the page itself may not open the microphone; there Claude's own
    dictation capability listens instead and hands the page the words. */
@@ -576,6 +641,7 @@ if(IN_ARTIFACT){
     d.onFinal(({text})=>{ const t=text.trim(); if(t){ addTranscript(t,true); onFinal(t); } });
     d.onState(({state,reason})=>{
       listening = state!=='idle'; setMicUI();
+      if(state==='listening') keepAwake(); else if(state==='idle') releaseWake();
       if(state==='idle'){ clearTent(); if(reason&&!['stopped','viewer_stopped','hidden'].includes(reason)) msg('توقّف الاستماع: '+reason); }
     });
   }).catch(()=>{}); },0);
