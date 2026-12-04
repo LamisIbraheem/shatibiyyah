@@ -91,18 +91,18 @@
   .ow.miss{background:#e48a00;mix-blend-mode:lighten}
   .ow.fixed{background:#1f63c4;mix-blend-mode:lighten}
   .ow.tent:not(.ok):not(.bad):not(.miss):not(.fixed){background:#6fb58b;mix-blend-mode:lighten}
-  .ow.cur{outline:3px solid #e9b500;outline-offset:1px}
-  .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed){background:rgba(255,210,50,.55);mix-blend-mode:multiply}
+  /* the yellow box on the scanned page is its own layer beneath the word (see placeMark), so it
+     also shows on words that are already coloured */
+  .curmark{position:absolute;z-index:1;border-radius:5px;background:rgba(255,210,50,.6);mix-blend-mode:multiply;box-shadow:0 0 0 3px #e9b500;pointer-events:none}
+  body.tentative .curmark:not(.tentmark){display:none}
   .ow:hover{outline:2px dashed #0f6b5c}
   /* the yellow box following the live guess */
-  .ow.tcur{outline:3px solid #e9b500;outline-offset:1px}
-  .ow.tcur:not(.ok):not(.bad):not(.miss):not(.fixed){background:rgba(255,210,50,.55);mix-blend-mode:multiply}
-  body.tentative .ow.cur{outline:none}
-  body.tentative .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tent){background:transparent}
   body.tentative .w.cur{background:none;box-shadow:none}
   .w.tcur{background:var(--cur);box-shadow:0 0 0 2px #f1d46a}
   body.hide .ow:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tent){background:#f3ecd8;mix-blend-mode:normal}
   body.hide .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed){background:#fbe39a;mix-blend-mode:normal}
+  body.hide .ow.tcur:not(.ok):not(.bad):not(.miss):not(.fixed){background:#fbe39a;mix-blend-mode:normal}
+  body.hide.tentative .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tcur){background:#f3ecd8}
 
   /* correction card */
   #fixcard{display:none;position:fixed;z-index:25;left:50%;transform:translateX(-50%);bottom:22px;width:min(560px,94vw);
@@ -168,7 +168,9 @@
     .pg{max-width:none;margin:0 0 8px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
     /* typed text: the two hemistichs one under the other */
     #textpane{padding:10px 10px 110px}
-    .verse{grid-template-columns:26px minmax(0,1fr);column-gap:8px;padding:2px 4px}
+    .verse{grid-template-columns:26px minmax(0,1fr);column-gap:8px;padding:8px 4px 10px;margin-bottom:6px;border-bottom:1px solid var(--line);line-height:1.9}
+    .verse:last-child{border-bottom:none}
+    .verse .vn{align-self:center}
     .verse .shatr+.shatr{grid-column:2;padding-inline-start:14%}
     aside{padding-bottom:90px}
     dialog textarea{height:55vh;font-size:16px}
@@ -442,6 +444,15 @@ function setSt(i,st,heard){
 }
 
 let curEl=null, curOv=null, activeVerse=null, activeLines=[];
+// the yellow box on the scanned page: a layer of its own placed exactly over the word's box,
+// beneath the word's colour, so it shows whether the word is still plain or already coloured
+const curMark=document.createElement('div'); curMark.className='curmark';
+const tentMark=document.createElement('div'); tentMark.className='curmark tentmark';
+function placeMark(m,ov){
+  if(!ov){ m.remove(); return; }
+  if(m.parentNode!==ov.parentNode) ov.parentNode.appendChild(m);
+  for(const k of ['left','top','width','height']) m.style[k]=ov.style[k];
+}
 function showCur(scroll=true){
   if(curEl) curEl.classList.remove('cur');
   if(curOv) curOv.classList.remove('cur');
@@ -451,6 +462,7 @@ function showCur(scroll=true){
   curOv = pos<W.length ? w.ov||null : null;
   if(curEl) curEl.classList.add('cur');
   if(curOv) curOv.classList.add('cur');
+  placeMark(curMark,curOv);
   const v=VERSES[w.verse-1];
   if(v!==activeVerse){
     activeVerse&&activeVerse.classList.remove('active'); v.classList.add('active'); activeVerse=v;
@@ -584,7 +596,7 @@ const toks=t=>t.split(/\s+/).map(raw=>({raw,n:norm(raw)})).filter(x=>x.n);
 /* ---------- handling recognised speech ---------- */
 function clearTent(){
   document.querySelectorAll('.w.tent,.w.tcur,.ow.tent,.ow.tcur').forEach(e=>e.classList.remove('tent','tcur'));
-  document.body.classList.remove('tentative');
+  document.body.classList.remove('tentative'); tentMark.remove();
 }
 // While a phrase is still being spoken, the yellow box moves on with the live guess, so it keeps up
 // with the reciter; the settled result then fixes the colours and the position.
@@ -598,7 +610,7 @@ function onInterim(t){
   for(const op of res.ops) if(op.t==='ok' && !W[op.e].st){ W[op.e].el.classList.add('tent'); W[op.e].ov&&W[op.e].ov.classList.add('tent'); }
   const w=W[Math.min(res.end,W.length-1)];
   if(w && res.end>pos){
-    w.el.classList.add('tcur'); w.ov&&w.ov.classList.add('tcur'); document.body.classList.add('tentative');
+    w.el.classList.add('tcur'); w.ov&&w.ov.classList.add('tcur'); placeMark(tentMark,w.ov); document.body.classList.add('tentative');
     const el=document.body.classList.contains('pagemode') ? w.ov : w.el, now=Date.now();
     if(el && now-tentScrollT>700){
       const pane=document.body.classList.contains('pagemode')?$('#pageview'):$('#textpane');
