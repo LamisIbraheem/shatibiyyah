@@ -116,9 +116,14 @@
   #fixVerse .f-ok{color:var(--ok)} #fixVerse .f-bad{color:var(--bad)} #fixVerse .f-miss{color:var(--miss)} #fixVerse .f-fixed{color:var(--fix)}
   .fbtns{display:flex;gap:8px;justify-content:center;margin-top:8px}
   .fbtns .btn{padding:8px 16px;font-size:14px}
+  #fixAudio{margin-top:8px;font-size:12px;color:var(--muted)}
+  #fixAudio .abar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-bottom:4px}
+  #fixAudio .abar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s linear}
   body.hide #fixVerse span:not(.fvn):not(.fhit):not(.f-ok):not(.f-fixed){color:transparent;background:#efe9da;border-radius:4px}
 
   .tools{display:contents}
+  /* nothing of the matn shows until the app knows whether to show the scanned pages */
+  body.booting main{visibility:hidden}
   button,.btn,.ow,.w{touch-action:manipulation}
 
   /* ---------- phones ---------- */
@@ -158,7 +163,7 @@
   @media (max-width:900px){ aside{display:none} body.showside aside{display:flex;position:fixed;inset:auto 0 0 0;width:auto;max-height:45vh;z-index:5;border-top:1px solid var(--line)} #pdfpane{position:fixed;inset:0;z-index:6} }
 </style>
 </head>
-<body>
+<body class="booting">
 <header>
   <h1>تسميع الشاطبية</h1>
   <button id="mic" title="ابدأ/أوقف الاستماع"><span class="dot"></span><span id="micLabel">ابدأ التسميع</span></button>
@@ -186,7 +191,8 @@
   <div id="fixWord"></div>
   <div id="fixHeard"></div>
   <div id="fixVerse"></div>
-  <div class="fbtns"><button class="btn" id="fixSay">استمع</button><button class="btn" id="fixRetry">أعد البيت</button></div>
+  <div class="fbtns"><button class="btn on" id="fixSheikh" hidden>صوت الشيخ</button><button class="btn" id="fixSay">نطق الكلمة</button><button class="btn" id="fixRetry">أعد البيت</button></div>
+  <div id="fixAudio" hidden><div class="abar"><i></i></div><span id="fixAudioInfo"></span></div>
 </div>
 <div id="heardbar">اضغط «ابدأ التسميع» ثم اقرأ من البيت المظلَّل. انقر أي كلمة لتبدأ منها.</div>
 <main>
@@ -622,15 +628,16 @@ function showFix(i){
     vv.appendChild(s);
   }
   $('#fixSay').hidden=!('speechSynthesis' in window);
+  $('#fixSheikh').hidden=!sheikhFor(w.verse);
 }
 let fixT=null;
 function fixCardUpdate(){
   if(fixIdx<0 || !$('#fixcard').classList.contains('show')) return;
   const i=fixIdx; showFix(i);
   // once the word has been recited right, show that briefly, then get out of the way
-  if(W[i].st==='fixed'||W[i].st==='ok'){ clearTimeout(fixT); fixT=setTimeout(()=>{ if(fixIdx===i) hideFix(); },2500); }
+  if(W[i].st==='fixed'||W[i].st==='ok'){ clearTimeout(fixT); fixT=setTimeout(()=>{ if(fixIdx===i && !(sheikh&&!sheikh.paused)) hideFix(); },2500); }
 }
-function hideFix(){ $('#fixcard').className=''; fixIdx=-1; }
+function hideFix(){ if(sheikh&&!sheikh.paused) stopSheikh(); $('#fixcard').className=''; fixIdx=-1; }
 function sayArabic(text){
   if(!('speechSynthesis' in window)) return;
   try{
@@ -643,7 +650,46 @@ function sayArabic(text){
     speechSynthesis.speak(u);
   }catch(_){ ignoreUntil=0; }
 }
-$('#fixClose').onclick=hideFix;
+/* the sheikh's recitation of the verse: recitation.json gives, for each verse, which file of the
+   recording it is in and where it starts and ends; the audio streams from archive.org */
+let RECIT=null, sheikh=null, sheikhEnd=0, sheikhStart=0;
+// (a Claude artifact may not play audio from other sites, so there the button stays hidden)
+if(!(window.claude&&window.claude.use)) fetch('recitation.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>{ RECIT=j; if(fixIdx>=0) showFix(fixIdx); }).catch(()=>{});
+function sheikhFor(v){ return RECIT && RECIT.a && RECIT.a[v-1] ? RECIT.a[v-1] : null; }
+function stopSheikh(){
+  if(sheikh){ try{ sheikh.pause(); }catch(_){} }
+  $('#fixSheikh').textContent='صوت الشيخ'; $('#fixAudio').hidden=true;
+  ignoreUntil=Math.min(ignoreUntil,Date.now()+700);
+}
+function playSheikh(v){
+  const r=sheikhFor(v); if(!r) return;
+  const [file,a,b]=r, src=RECIT.base+String(file).padStart(3,'0')+RECIT.ext;
+  if(!sheikh){
+    sheikh=new Audio(); sheikh.preload='auto';
+    sheikh.addEventListener('timeupdate',()=>{
+      const t=sheikh.currentTime, p=Math.max(0,Math.min(1,(t-sheikhStart)/(sheikhEnd-sheikhStart)));
+      $('#fixAudio .abar i').style.width=(p*100)+'%';
+      if(t>=sheikhEnd) stopSheikh();
+    });
+    sheikh.addEventListener('ended',stopSheikh);
+    sheikh.addEventListener('error',()=>{ stopSheikh(); $('#fixAudio').hidden=false; $('#fixAudioInfo').textContent='تعذّر تحميل التسجيل (يحتاج اتصالًا بالإنترنت).'; });
+  }
+  sheikhStart=a; sheikhEnd=b;
+  const go=()=>{ try{ sheikh.currentTime=a; }catch(_){} const p=sheikh.play(); if(p&&p.catch) p.catch(()=>stopSheikh()); };
+  $('#fixAudio').hidden=false; $('#fixAudio .abar i').style.width='0';
+  $('#fixAudioInfo').textContent=RECIT.reciter+' — البيت '+arNum(v);
+  $('#fixSheikh').textContent='إيقاف';
+  // while the sheikh recites, the microphone would hear him: ignore what it hears until shortly after
+  ignoreUntil=Date.now()+((b-a)+3)*1000;
+  if(sheikh.src!==src){ sheikh.src=src; sheikh.addEventListener('loadedmetadata',go,{once:true}); sheikh.load(); }
+  else go();
+}
+$('#fixSheikh').onclick=()=>{
+  if(fixIdx<0) return;
+  if(sheikh && !sheikh.paused){ stopSheikh(); return; }
+  playSheikh(W[fixIdx].verse);
+};
+$('#fixClose').onclick=()=>{ stopSheikh(); hideFix(); };
 $('#fixSay').onclick=()=>{ if(fixIdx>=0) sayArabic(W[fixIdx].raw); };
 $('#fixRetry').onclick=()=>{
   if(fixIdx<0) return;
@@ -881,6 +927,7 @@ document.addEventListener('keydown',e=>{
 
 /* ---------- boot ---------- */
 (async function init(){
+  setTimeout(()=>document.body.classList.remove('booting'),8000);   // never stay blank if something fails
   const s=load();
   try{ const r=await fetch('matn.txt',{cache:'no-cache'}); if(r.ok) defaultText=(await r.text()).replace(/^﻿/,''); }catch(_){}
   if(!defaultText) defaultText='# نص تجريبي — افتح «النص…» لإضافة المتن\nبدأت ببسم الله في النظم أولا * تبارك رحمانا رحيما وموئلا';
@@ -906,6 +953,7 @@ document.addEventListener('keydown',e=>{
   if(LAYOUT){ document.body.classList.toggle('pagemode', s.pageMode!==false); $('#modeBtn').textContent=document.body.classList.contains('pagemode')?'النص المكتوب':'صفحات المتن'; }
   else $('#modeBtn').hidden=true;
   fitFont(); document.fonts && document.fonts.ready.then(fitFont);
+  document.body.classList.remove('booting');
   showCur(true); updateStats();
   if(!SR && !IN_ARTIFACT) msg('المتصفح لا يدعم التعرّف على الكلام. استخدم Google Chrome أو Microsoft Edge.');
   // the PDF side viewer only when matn.pdf is shipped with the app
