@@ -116,6 +116,18 @@
   #fixVerse .f-ok{color:var(--ok)} #fixVerse .f-bad{color:var(--bad)} #fixVerse .f-miss{color:var(--miss)} #fixVerse .f-fixed{color:var(--fix)}
   .fbtns{display:flex;gap:8px;justify-content:center;margin-top:8px}
   .fbtns .btn{padding:8px 16px;font-size:14px}
+  #fixcard.info{border-top-color:var(--accent)} #fixcard.info #fixHeard{color:var(--muted)}
+  #fixCount{position:absolute;top:9px;right:14px;font-size:12px;color:var(--muted)}
+  .fbtns{flex-wrap:wrap}
+  #fixNext{border-color:var(--accent);color:var(--accent);font-weight:600}
+  /* the verse the sheikh is reciting */
+  .oline.playing{background:rgba(120,190,240,.32);mix-blend-mode:multiply}
+  .verse.playing{background:#e4f1fb}
+  #playBtn{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;border:1px solid var(--accent);
+           background:#fff;color:var(--accent);cursor:pointer;padding:0}
+  #playBtn .ps{display:none} #playBtn.live .pl{display:none} #playBtn.live .ps{display:inline} #playBtn[hidden]{display:none}
+  #playBtn.live{background:var(--accent);color:#fff}
+  .ow,.w{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   #fixAudio{margin-top:8px;font-size:12px;color:var(--muted)}
   #fixAudio .abar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-bottom:4px}
   #fixAudio .abar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s linear}
@@ -141,6 +153,9 @@
          padding:14px 28px;font-size:16px;box-shadow:0 6px 20px rgba(0,0,0,.28)}
     #heardbar{font-size:17px;padding:4px 10px;min-height:30px}
     #fixcard{bottom:calc(86px + env(safe-area-inset-bottom));width:94vw}
+    /* play button floats beside the start button */
+    #playBtn{position:fixed;z-index:30;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 4px);left:calc(50% + 100px);
+             width:48px;height:48px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
     #fixWord{font-size:34px}
     /* pages: crop the decorative frame so the verses are as large as possible */
     #pageview{padding:0 0 110px;overflow-x:hidden}
@@ -167,7 +182,9 @@
 <header>
   <h1>تسميع الشاطبية</h1>
   <button id="mic" title="ابدأ/أوقف الاستماع"><span class="dot"></span><span id="micLabel">ابدأ التسميع</span></button>
+  <button id="playBtn" title="استمع إلى الشيخ في هذا البيت" aria-label="استمع إلى الشيخ في هذا البيت"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="pl" d="M8 5v14l11-7z" fill="currentColor"/><g class="ps" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></g></svg></button>
   <div class="tools">
+  <button class="btn" id="listenBtn" title="الشيخ يتلو المتن بيتًا بعد بيت من البيت الحالي">تلاوة المتن</button>
   <button class="btn" id="modeBtn" title="التبديل بين صفحات المتن المصوّرة والنص المكتوب">النص المكتوب</button>
   <button class="btn" id="hideBtn" title="إخفاء النص حتى يُسمَّع (وضع الحفظ)">إخفاء النص</button>
   <button class="btn" id="pdfBtn" title="عرض صفحات ملف PDF بجوار النص">عرض الـPDF</button>
@@ -187,11 +204,12 @@
 <div id="msg"></div>
 <div id="fixcard" role="dialog" aria-label="تصحيح">
   <button id="fixClose" aria-label="إغلاق">✕</button>
+  <div id="fixCount"></div>
   <div class="flabel">الصواب</div>
   <div id="fixWord"></div>
   <div id="fixHeard"></div>
   <div id="fixVerse"></div>
-  <div class="fbtns"><button class="btn on" id="fixSheikh" hidden>صوت الشيخ</button><button class="btn" id="fixSay">نطق الكلمة</button><button class="btn" id="fixRetry">أعد البيت</button></div>
+  <div class="fbtns"><button class="btn on" id="fixSheikh" hidden>صوت الشيخ</button><button class="btn" id="fixSay">نطق الكلمة</button><button class="btn" id="fixRetry">أعد البيت</button><button class="btn" id="fixNext" hidden>الخطأ التالي ‹</button></div>
   <div id="fixAudio" hidden><div class="abar"><i></i></div><span id="fixAudioInfo"></span></div>
 </div>
 <div id="heardbar">اضغط «ابدأ التسميع» ثم اقرأ من البيت المظلَّل. انقر أي كلمة لتبدأ منها.</div>
@@ -222,6 +240,8 @@
       <div class="row"><label>دقة المطابقة</label><input type="range" id="thr" min="0.4" max="0.95" step="0.01" value="0.82"><span id="thrV">0.82</span></div>
       <div class="row"><label>حجم الخط</label><input type="range" id="fs" min="18" max="48" step="1" value="28"></div>
       <div class="row"><label><input type="checkbox" id="autoJump" checked> القفز تلقائيًا إذا بدأتَ من موضع آخر</label></div>
+      <div class="row"><label><input type="checkbox" id="livePop" checked> أظهر التصحيح فور الخطأ أثناء التسميع</label></div>
+      <div class="row"><label><input type="checkbox" id="reviewStop" checked> راجع الأخطاء عند إيقاف التسميع</label></div>
       <div class="legend"><span class="s-ok">صحيح</span><span class="s-bad">خطأ</span><span class="s-miss">سقط</span><span class="s-fix">صُحِّح</span></div>
     </div>
     <div>
@@ -585,12 +605,12 @@ function onFinal(t){
   let newBad=-1;
   for(const op of res.ops){
     if(op.t==='ok') markRight(op.e);
-    else if(op.t==='bad'){ setSt(op.e,'bad',op.r); newBad=op.e; }
-    else if(op.t==='miss'){ setSt(op.e,'miss'); if(newBad<0) newBad=op.e; }
+    else if(op.t==='bad'){ setSt(op.e,'bad',op.r); newBad=op.e; sessMist.add(op.e); }
+    else if(op.t==='miss'){ setSt(op.e,'miss'); if(newBad<0) newBad=op.e; sessMist.add(op.e); }
   }
   pos=res.end;
   afterChange();
-  if(newBad>=0) showFix(newBad); else fixCardUpdate();
+  if(newBad>=0 && $('#livePop').checked){ reviewList=null; showFix(newBad); } else fixCardUpdate();
 }
 function afterChange(scroll=true){ showCur(scroll); updateStats(); save(); }
 
@@ -614,11 +634,14 @@ function verseWords(v){ const out=[]; (VTOK[v]||[]).forEach((half,h)=>{ if(h) ou
 function showFix(i){
   const w=W[i]; if(!w) return; fixIdx=i;
   const card=$('#fixcard');
-  card.className='show '+(w.st||'');
+  card.className='show '+(w.st||'info');
   $('#fixWord').textContent=w.raw;
+  $('.flabel').textContent = WRONG(w.st) ? 'الصواب' : 'الكلمة';
   $('#fixHeard').textContent = w.st==='miss' ? 'لم تُقرأ هذه الكلمة (سقطت)'
     : w.st==='fixed' ? ('صُحِّحت. كان المسموع أولًا: '+(w.heard||'—'))
-    : w.st==='bad' ? ('سُمِع: '+(w.heard||'—')) : 'قُرئت صحيحة';
+    : w.st==='bad' ? ('سُمِع: '+(w.heard||'—'))
+    : w.st==='ok' ? 'قُرئت صحيحة' : 'لم تُقرأ بعد';
+  fixNav(i);
   const vv=$('#fixVerse'); vv.innerHTML='';
   const num=document.createElement('span'); num.className='fvn'; num.textContent=arNum(w.verse)+' '; vv.appendChild(num);
   for(const t of verseWords(w.verse)){
@@ -656,12 +679,30 @@ let RECIT=null, sheikh=null, sheikhEnd=0, sheikhStart=0;
 // (a Claude artifact may not play audio from other sites, so there the button stays hidden)
 if(!(window.claude&&window.claude.use)) fetch('recitation.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>{ RECIT=j; if(fixIdx>=0) showFix(fixIdx); }).catch(()=>{});
 function sheikhFor(v){ return RECIT && RECIT.a && RECIT.a[v-1] ? RECIT.a[v-1] : null; }
+// mode: 'card' (from the correction card), 'verse' (play button), 'listen' (verse after verse)
+let sheikhMode='', sheikhVerse=0, sheikhOnEnd=null, playingLines=[];
+function markPlaying(v){
+  playingLines.forEach(e=>e.classList.remove('playing')); playingLines=[];
+  if(!v) return;
+  playingLines=[...(LINEBOX[v]||[]), VERSES[v-1]].filter(Boolean);
+  playingLines.forEach(e=>e.classList.add('playing'));
+}
+function sheikhUI(){
+  const on=!!(sheikh&&!sheikh.paused)||!!sheikhMode;
+  $('#fixSheikh').textContent = on&&sheikhMode==='card' ? 'إيقاف' : 'صوت الشيخ';
+  $('#playBtn').classList.toggle('live', on&&sheikhMode==='verse');
+  $('#playBtn').title = on&&sheikhMode==='verse' ? 'إيقاف' : 'استمع إلى الشيخ في هذا البيت';
+  $('#listenBtn').classList.toggle('on', sheikhMode==='listen');
+  $('#listenBtn').textContent = sheikhMode==='listen' ? 'إيقاف التلاوة' : 'تلاوة المتن';
+}
 function stopSheikh(){
   if(sheikh){ try{ sheikh.pause(); }catch(_){} }
-  $('#fixSheikh').textContent='صوت الشيخ'; $('#fixAudio').hidden=true;
+  sheikhMode=''; sheikhOnEnd=null; markPlaying(0);
+  $('#fixAudio').hidden=true; sheikhUI();
+  if(!listening) showHeard('');
   ignoreUntil=Math.min(ignoreUntil,Date.now()+700);
 }
-function playSheikh(v){
+function playSheikh(v,mode='card',onEnd=null){
   const r=sheikhFor(v); if(!r) return;
   const [file,a,b]=r, src=RECIT.base+String(file).padStart(3,'0')+RECIT.ext;
   if(!sheikh){
@@ -669,16 +710,16 @@ function playSheikh(v){
     sheikh.addEventListener('timeupdate',()=>{
       const t=sheikh.currentTime, p=Math.max(0,Math.min(1,(t-sheikhStart)/(sheikhEnd-sheikhStart)));
       $('#fixAudio .abar i').style.width=(p*100)+'%';
-      if(t>=sheikhEnd) stopSheikh();
+      if(t>=sheikhEnd && sheikhMode){ const cb=sheikhOnEnd; if(cb){ sheikhOnEnd=null; cb(); } else stopSheikh(); }
     });
-    sheikh.addEventListener('ended',stopSheikh);
-    sheikh.addEventListener('error',()=>{ stopSheikh(); $('#fixAudio').hidden=false; $('#fixAudioInfo').textContent='تعذّر تحميل التسجيل (يحتاج اتصالًا بالإنترنت).'; });
+    sheikh.addEventListener('ended',()=>{ const cb=sheikhOnEnd; if(cb){ sheikhOnEnd=null; cb(); } else stopSheikh(); });
+    sheikh.addEventListener('error',()=>{ stopSheikh(); msg('تعذّر تحميل تسجيل الشيخ (يحتاج اتصالًا بالإنترنت).'); });
   }
-  sheikhStart=a; sheikhEnd=b;
+  sheikhMode=mode; sheikhVerse=v; sheikhOnEnd=onEnd; sheikhStart=a; sheikhEnd=b;
   const go=()=>{ try{ sheikh.currentTime=a; }catch(_){} const p=sheikh.play(); if(p&&p.catch) p.catch(()=>stopSheikh()); };
-  $('#fixAudio').hidden=false; $('#fixAudio .abar i').style.width='0';
-  $('#fixAudioInfo').textContent=RECIT.reciter+' — البيت '+arNum(v);
-  $('#fixSheikh').textContent='إيقاف';
+  if(mode==='card'){ $('#fixAudio').hidden=false; $('#fixAudio .abar i').style.width='0'; $('#fixAudioInfo').textContent=RECIT.reciter+' — البيت '+arNum(v); }
+  else { markPlaying(v); if(!listening) $('#heardbar').textContent='▶ '+RECIT.reciter+' — البيت '+arNum(v); }
+  sheikhUI();
   // while the sheikh recites, the microphone would hear him: ignore what it hears until shortly after
   ignoreUntil=Date.now()+((b-a)+3)*1000;
   if(sheikh.src!==src){ sheikh.src=src; sheikh.addEventListener('loadedmetadata',go,{once:true}); sheikh.load(); }
@@ -686,10 +727,55 @@ function playSheikh(v){
 }
 $('#fixSheikh').onclick=()=>{
   if(fixIdx<0) return;
-  if(sheikh && !sheikh.paused){ stopSheikh(); return; }
-  playSheikh(W[fixIdx].verse);
+  if(sheikhMode==='card'){ stopSheikh(); return; }
+  playSheikh(W[fixIdx].verse,'card');
 };
-$('#fixClose').onclick=()=>{ stopSheikh(); hideFix(); };
+const curVerse=()=>W.length ? W[Math.min(pos,W.length-1)].verse : 1;
+// the play button: the sheikh recites the verse you are on
+$('#playBtn').onclick=()=>{
+  if(!RECIT){ msg('تسجيل الشيخ غير متاح هنا. افتح نسخة GitHub Pages.'); return; }
+  if(sheikhMode==='verse'){ stopSheikh(); return; }
+  playSheikh(curVerse(),'verse');
+};
+// listen mode: verse after verse from the current one, the page following along
+function listenFrom(v){
+  if(v>VERSES.length){ stopSheikh(); return; }
+  const target=(LINEBOX[v]||[])[0]||VERSES[v-1];
+  if(target){ const pane=document.body.classList.contains('pagemode')?$('#pageview'):$('#textpane'); const r=target.getBoundingClientRect(), pr=pane.getBoundingClientRect(); if(r.top<pr.top+60||r.bottom>pr.bottom-140) target.scrollIntoView({block:'center',behavior:'smooth'}); }
+  playSheikh(v,'listen',()=>listenFrom(v+1));
+}
+$('#listenBtn').onclick=()=>{
+  if(!RECIT){ msg('تسجيل الشيخ غير متاح هنا. افتح نسخة GitHub Pages.'); return; }
+  if(sheikhMode==='listen'){ stopSheikh(); return; }
+  if(listening){ if(dict){ dictNoReview=true; dict.stop().catch(()=>{}); } else stopRec(false); }
+  listenFrom(curVerse());
+};
+$('#fixClose').onclick=()=>{ if(sheikhMode==='card') stopSheikh(); hideFix(); reviewList=null; };
+
+/* moving between mistakes: during a review (after stopping) through that session's mistakes,
+   otherwise through every mistake still on the page, in the order of the matn */
+let reviewList=null, sessMist=new Set();
+const isMistake=i=>W[i]&&(W[i].st==='bad'||W[i].st==='miss');
+function mistakeList(){ return reviewList ? reviewList : W.map((w,i)=>i).filter(isMistake); }
+function fixNav(i){
+  const L=mistakeList(), k=L.indexOf(i);
+  const lab=$('#fixCount');
+  if(k>=0){ lab.textContent=(reviewList?'مراجعة: ':'الخطأ ')+arNum(k+1)+' من '+arNum(L.length); }
+  else lab.textContent = L.length ? ('الأخطاء: '+arNum(L.length)) : '';
+  const nxt=L.find(j=>j>i) ?? (k<0 ? L[0] : undefined);
+  $('#fixNext').hidden = nxt===undefined;
+  $('#fixNext').dataset.to = nxt===undefined ? '' : nxt;
+}
+$('#fixNext').onclick=()=>{
+  const j=$('#fixNext').dataset.to; if(j==='') return;
+  if(sheikhMode==='card') stopSheikh();
+  const i=+j; const v=W[i].verse; pos=W.findIndex(w=>w.verse===v); afterChange(); showFix(i);
+};
+function reviewAfterStop(){
+  const L=[...sessMist].filter(isMistake).sort((a,b)=>a-b);
+  if(!L.length){ reviewList=null; return; }
+  reviewList=L; const i=L[0]; const v=W[i].verse; pos=W.findIndex(w=>w.verse===v); afterChange(); showFix(i);
+}
 $('#fixSay').onclick=()=>{ if(fixIdx>=0) sayArabic(W[fixIdx].raw); };
 $('#fixRetry').onclick=()=>{
   if(fixIdx<0) return;
@@ -721,10 +807,15 @@ function startRec(){
     // the browser stops after a pause (often on phones): carry on listening
     try{ rec.start(); }catch(_){ listening=false; setMicUI(); releaseWake(); msg('توقّف الاستماع. اضغط «ابدأ التسميع» للمتابعة.'); }
   };
-  listening=true; setMicUI(); msg(''); keepAwake();
+  listening=true; setMicUI(); msg(''); keepAwake(); sessionStart();
   try{ rec.start(); }catch(_){}
 }
-function stopRec(){ listening=false; if(rec) try{ rec.stop(); }catch(_){} clearTent(); setMicUI(); releaseWake(); }
+function stopRec(review=true){
+  listening=false; if(rec) try{ rec.stop(); }catch(_){} clearTent(); setMicUI(); releaseWake();
+  if(review && $('#reviewStop').checked) reviewAfterStop();
+}
+// a new recitation: forget the last session's mistakes and anything the sheikh is playing
+function sessionStart(){ sessMist=new Set(); reviewList=null; if(sheikhMode) stopSheikh(); }
 
 /* Results. Desktop Chrome sends each settled phrase once. Chrome on Android (and Safari on
    iPhone) often send phrases that repeat what was already said in this session, or the same
@@ -771,7 +862,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==
 /* Inside a Claude artifact the page itself may not open the microphone; there Claude's own
    dictation capability listens instead and hands the page the words. */
 const IN_ARTIFACT=!!(window.claude&&window.claude.use);
-let dict=null;
+let dict=null, dictNoReview=false;
 if(IN_ARTIFACT){
   setTimeout(()=>{ window.claude.use('dictation').then(d=>{
     if(!d){ if(!SR) msg('التعرّف على الكلام غير متاح هنا. افتح نسخة GitHub Pages في Chrome أو Edge.'); return; }
@@ -781,14 +872,16 @@ if(IN_ARTIFACT){
     d.onState(({state,reason})=>{
       listening = state!=='idle'; setMicUI();
       if(state==='listening') keepAwake(); else if(state==='idle') releaseWake();
-      if(state==='idle'){ clearTent(); if(reason&&!['stopped','viewer_stopped','hidden'].includes(reason)) msg('توقّف الاستماع: '+reason); }
+      if(state==='idle'){ clearTent(); if(reason&&!['stopped','viewer_stopped','hidden'].includes(reason)) msg('توقّف الاستماع: '+reason);
+        else if((reason==='stopped'||reason==='viewer_stopped') && $('#reviewStop').checked && !dictNoReview) reviewAfterStop();
+        dictNoReview=false; }
     });
   }).catch(()=>{}); },0);
 }
 $('#mic').onclick=()=>{
   if(dict){
     if(dict.active()){ dict.stop().catch(()=>{}); return; }
-    msg('');
+    msg(''); sessionStart();
     dict.start({language:'ar'}).catch(e=>{
       const c=e&&e.code;
       if(c==='not_granted') msg('لم يُسمح بالإملاء الصوتي لهذه الصفحة.');
@@ -827,6 +920,21 @@ function wordTapped(i){
   if(WRONG(W[i].st)){ showFix(i); return; }
   pos=i; clearTent(); afterChange(false);
 }
+// press and hold any word (or right-click it): its card, with the sheikh's recitation of the verse
+let holdT=null, holdXY=null, held=false;
+function wordIndexOf(el){ return el && (el.classList.contains('ow')||el.classList.contains('w')) && el.dataset.i!==undefined ? +el.dataset.i : -1; }
+for(const pane of [$('#pageview'),$('#textpane')]){
+  pane.addEventListener('pointerdown',e=>{
+    const i=wordIndexOf(e.target); if(i<0) return;
+    held=false; holdXY=[e.clientX,e.clientY]; clearTimeout(holdT);
+    holdT=setTimeout(()=>{ held=true; reviewList=null; showFix(i); if(navigator.vibrate) try{ navigator.vibrate(15); }catch(_){} },550);
+  });
+  pane.addEventListener('pointermove',e=>{ if(holdXY && Math.hypot(e.clientX-holdXY[0],e.clientY-holdXY[1])>10){ clearTimeout(holdT); holdXY=null; } });
+  for(const ev of ['pointerup','pointercancel','pointerleave']) pane.addEventListener(ev,()=>{ clearTimeout(holdT); holdXY=null; });
+  pane.addEventListener('contextmenu',e=>{ const i=wordIndexOf(e.target); if(i<0) return; e.preventDefault(); clearTimeout(holdT); held=true; reviewList=null; showFix(i); });
+  // a press that opened the card is not also a tap
+  pane.addEventListener('click',e=>{ if(held){ held=false; e.stopImmediatePropagation(); e.preventDefault(); } },true);
+}
 $('#pageview').addEventListener('click',e=>{
   const i=e.target.classList.contains('ow') ? e.target.dataset.i : undefined; if(i===undefined) return;
   wordTapped(+i);
@@ -855,8 +963,8 @@ $('#hideBtn').onclick=()=>{ document.body.classList.toggle('hide'); $('#hideBtn'
 $('#sideBtn').onclick=()=>document.body.classList.toggle('showside');
 $('#thr').oninput=e=>{ thr=+e.target.value; $('#thrV').textContent=thr.toFixed(2); simCache.clear(); save(); };
 $('#fs').oninput=e=>{ document.documentElement.style.setProperty('--fs',e.target.value+'px'); fitFont(); save(); };
-$('#lang').onchange=()=>{ save(); if(listening){ stopRec(); setTimeout(startRec,300); } };
-$('#autoJump').onchange=save;
+$('#lang').onchange=()=>{ save(); if(listening){ stopRec(false); setTimeout(startRec,300); } };
+$('#autoJump').onchange=save; $('#livePop').onchange=save; $('#reviewStop').onchange=save;
 
 /* ---------- persistence ---------- */
 function hash(s){ let h=0; for(let i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))|0; return h; }
@@ -869,7 +977,7 @@ function save(){
     localStorage.setItem(STORE,JSON.stringify({
       text:customText?text:null, h:hash(text), st, heard, pos,
       thr, fs:$('#fs').value, lang:$('#lang').value, hide:document.body.classList.contains('hide'),
-      autoJump:$('#autoJump').checked, pdfPage, pdfScale, showPdf:document.body.classList.contains('showpdf'),
+      autoJump:$('#autoJump').checked, livePop:$('#livePop').checked, reviewStop:$('#reviewStop').checked, pdfPage, pdfScale, showPdf:document.body.classList.contains('showpdf'),
       pageMode:document.body.classList.contains('pagemode')
     }));
   },300);
@@ -928,6 +1036,7 @@ document.addEventListener('keydown',e=>{
 /* ---------- boot ---------- */
 (async function init(){
   setTimeout(()=>document.body.classList.remove('booting'),8000);   // never stay blank if something fails
+  if(window.claude&&window.claude.use){ $('#playBtn').hidden=true; $('#listenBtn').hidden=true; }   // no remote audio in an artifact
   const s=load();
   try{ const r=await fetch('matn.txt',{cache:'no-cache'}); if(r.ok) defaultText=(await r.text()).replace(/^﻿/,''); }catch(_){}
   if(!defaultText) defaultText='# نص تجريبي — افتح «النص…» لإضافة المتن\nبدأت ببسم الله في النظم أولا * تبارك رحمانا رحيما وموئلا';
@@ -937,6 +1046,8 @@ document.addEventListener('keydown',e=>{
   if(s.fs){ $('#fs').value=s.fs; document.documentElement.style.setProperty('--fs',s.fs+'px'); }
   if(s.lang) $('#lang').value=s.lang;
   if(s.autoJump===false) $('#autoJump').checked=false;
+  if(s.livePop===false) $('#livePop').checked=false;
+  if(s.reviewStop===false) $('#reviewStop').checked=false;
   if(s.hide){ document.body.classList.add('hide'); $('#hideBtn').classList.add('on'); }
   if(s.pdfPage) pdfPage=s.pdfPage; if(s.pdfScale) pdfScale=s.pdfScale;
   if(s.h===hash(text) && s.st && s.st.length===W.length){
