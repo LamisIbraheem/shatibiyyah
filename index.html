@@ -163,9 +163,9 @@
     #playBtn{position:fixed;z-index:30;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 4px);left:calc(50% + 100px);
              width:48px;height:48px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
     #fixWord{font-size:34px}
-    /* pages: crop the decorative frame so the verses are as large as possible */
-    #pageview{padding:0 0 110px;overflow-x:hidden}
-    .pg{max-width:none;margin:0 -8.5% 4px;box-shadow:none}
+    /* pages: the whole page, frame included, as wide as the screen */
+    #pageview{padding:6px 4px 110px;overflow-x:hidden}
+    .pg{max-width:none;margin:0 0 8px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
     /* typed text: the two hemistichs one under the other */
     #textpane{padding:10px 10px 110px}
     .verse{grid-template-columns:26px minmax(0,1fr);column-gap:8px;padding:2px 4px}
