@@ -27,6 +27,7 @@ $mime = @{
   '.css'  = 'text/css; charset=utf-8';  '.pdf' = 'application/pdf'
   '.json' = 'application/json';         '.txt' = 'text/plain; charset=utf-8'
   '.png'  = 'image/png';                '.svg' = 'image/svg+xml'; '.ico' = 'image/x-icon'
+  '.webmanifest' = 'application/manifest+json'; '.jpg' = 'image/jpeg'
 }
 
 try {
