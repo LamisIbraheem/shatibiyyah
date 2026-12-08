@@ -104,6 +104,28 @@
   body.hide .ow.tcur:not(.ok):not(.bad):not(.miss):not(.fixed){background:#fbe39a;mix-blend-mode:normal}
   body.hide.tentative .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tcur){background:#f3ecd8}
 
+  /* chapter list: slides in from the right (the start side in Arabic) */
+  #chapters{position:fixed;top:0;bottom:0;right:0;z-index:45;width:min(330px,88vw);background:var(--paper);
+            box-shadow:-6px 0 24px rgba(0,0,0,.18);display:flex;flex-direction:column;transform:translateX(105%);transition:transform .22s ease}
+  body.showchap #chapters{transform:none}
+  #chapShade{position:fixed;inset:0;z-index:44;background:rgba(30,25,15,.28);display:none}
+  body.showchap #chapShade{display:block}
+  .ch-head{display:flex;align-items:center;gap:8px;padding:12px 14px 8px;border-bottom:1px solid var(--line)}
+  .ch-head b{font-family:Amiri,serif;font-size:22px;color:var(--accent)}
+  #chapCount{font-size:12px;color:var(--muted);flex:1}
+  #chapClose{border:none;background:none;font-size:18px;color:var(--muted);cursor:pointer;padding:6px 10px}
+  #chapSearch{margin:8px 12px;padding:8px 12px;border:1px solid var(--line);border-radius:999px;font:16px Amiri,serif;background:#fff}
+  #chapList{list-style:none;margin:0;padding:0 6px 24px;overflow-y:auto;flex:1;overscroll-behavior:contain}
+  #chapList li{display:flex;align-items:baseline;gap:8px;padding:9px 10px;border-radius:10px;cursor:pointer}
+  #chapList li:hover{background:var(--accent-2)}
+  #chapList li.cur{background:#fbf1cf;box-shadow:inset 3px 0 0 #e9b500}
+  #chapList .cn{font-size:12px;color:var(--muted);min-width:20px;text-align:center}
+  #chapList .ct{font-family:Amiri,serif;font-size:19px;line-height:1.35;flex:1}
+  #chapList .cr{font-size:11.5px;color:var(--muted);white-space:nowrap}
+  #chapList .cdone{font-size:11px;color:var(--ok);white-space:nowrap}
+  #chapList li[hidden]{display:none}
+  #chapList .empty{color:var(--muted);text-align:center;cursor:default}
+
   /* correction card */
   #fixcard{display:none;position:fixed;z-index:25;left:50%;transform:translateX(-50%);bottom:22px;width:min(560px,94vw);
            background:var(--paper);border:1px solid var(--line);border-top:5px solid var(--bad);border-radius:14px;
@@ -192,6 +214,7 @@
   <button id="mic" title="ابدأ/أوقف الاستماع"><span class="dot"></span><span id="micLabel">ابدأ التسميع</span></button>
   <button id="playBtn" title="استمع إلى الشيخ في هذا البيت" aria-label="استمع إلى الشيخ في هذا البيت"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="pl" d="M8 5v14l11-7z" fill="currentColor"/><g class="ps" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></g></svg></button>
   <div class="tools">
+  <button class="btn" id="chapBtn" title="قائمة الأبواب: اختر بابًا لتبدأ منه" aria-controls="chapters" aria-expanded="false">الأبواب</button>
   <button class="btn" id="listenBtn" title="الشيخ يتلو المتن بيتًا بعد بيت من البيت الحالي">تلاوة المتن</button>
   <button class="btn" id="modeBtn" title="التبديل بين صفحات المتن المصوّرة والنص المكتوب">النص المكتوب</button>
   <button class="btn" id="hideBtn" title="إخفاء النص حتى يُسمَّع (وضع الحفظ)">إخفاء النص</button>
@@ -210,6 +233,12 @@
   </div>
 </header>
 <div id="msg"></div>
+<div id="chapShade"></div>
+<nav id="chapters" aria-label="الأبواب">
+  <div class="ch-head"><b>الأبواب</b><span id="chapCount"></span><button id="chapClose" aria-label="إغلاق">✕</button></div>
+  <input id="chapSearch" type="search" placeholder="ابحث عن باب أو سورة…" autocomplete="off">
+  <ol id="chapList"></ol>
+</nav>
 <div id="fixcard" role="dialog" aria-label="تصحيح">
   <button id="fixClose" aria-label="إغلاق">✕</button>
   <div id="fixCount"></div>
@@ -321,16 +350,19 @@ let text='';
 let thr=0.82;
 
 /* ---------- render ---------- */
+let CHAPTERS=[];   // CHAPTERS[k] = {title, from (first verse), to (last verse), el (heading in the typed text)}
 let VTOK=[];   // VTOK[verse] = [ [tokens of sadr], [tokens of ajz] ], token = {raw, i (W index or -1)}
 function render(t){
-  text=t; W=[]; VERSES=[]; VTOK=[];
+  text=t; W=[]; VERSES=[]; VTOK=[]; CHAPTERS=[];
   const pane=$('#textpane'); pane.innerHTML='';
   const frag=document.createDocumentFragment();
   let vn=0;
   for(const rawLine of t.split(/\r?\n/)){
     const line=rawLine.trim(); if(!line) continue;
     if(line.startsWith('#')){
-      const h=document.createElement('div'); h.className='bab'; h.textContent=line.replace(/^#+\s*/,''); frag.appendChild(h); continue;
+      const h=document.createElement('div'); h.className='bab'; h.textContent=line.replace(/^#+\s*/,''); frag.appendChild(h);
+      if(CHAPTERS.length) CHAPTERS[CHAPTERS.length-1].to=vn;
+      CHAPTERS.push({title:h.textContent,from:vn+1,to:vn+1,el:h}); continue;
     }
     vn++;
     const v=document.createElement('div'); v.className='verse'; v.dataset.v=vn;
@@ -353,9 +385,11 @@ function render(t){
     VERSES.push(v); frag.appendChild(v);
   }
   pane.appendChild(frag);
+  if(CHAPTERS.length) CHAPTERS[CHAPTERS.length-1].to=vn;
   pos=0;
-  activeVerse=null; curEl=null;
+  activeVerse=null; curEl=null; curChapter=-1;
   fitFont();
+  buildChapterList();
 }
 
 /* Layout like the printed matn: shrink the font so every hemistich fits on one line,
@@ -470,6 +504,7 @@ function showCur(scroll=true){
     activeLines=LINEBOX[w.verse]||[]; activeLines.forEach(e=>e.classList.add('active'));
   }
   $('#stVerse').textContent=w.verse;
+  markChapter(w.verse);
   if(!scroll) return;
   const inPages=document.body.classList.contains('pagemode');
   const target=inPages ? (curOv||activeLines[0]) : curEl;
@@ -1137,6 +1172,60 @@ document.addEventListener('keydown',e=>{
   if(e.target.matches('input,textarea,select')||!document.body.classList.contains('showpdf')) return;
   if(e.key==='PageDown') goPage(pdfPage+1); else if(e.key==='PageUp') goPage(pdfPage-1);
 });
+
+/* ---------- chapter list ---------- */
+let curChapter=-1;
+function chapterOf(v){ let lo=0,hi=CHAPTERS.length-1,k=-1; while(lo<=hi){ const m=(lo+hi)>>1; if(CHAPTERS[m].from<=v){ k=m; lo=m+1; } else hi=m-1; } return k; }
+function buildChapterList(){
+  const ol=$('#chapList'); if(!ol) return; ol.innerHTML='';
+  CHAPTERS.forEach((c,k)=>{
+    const li=document.createElement('li'); li.dataset.k=k; li.tabIndex=0; li.setAttribute('role','button');
+    const n=document.createElement('span'); n.className='cn'; n.textContent=arNum(k+1);
+    const t=document.createElement('span'); t.className='ct'; t.textContent=c.title;
+    const r=document.createElement('span'); r.className='cr';
+    r.textContent = c.to>c.from ? arNum(c.from)+'–'+arNum(c.to) : arNum(c.from);
+    li.append(n,t,r); ol.appendChild(li); c.li=li;
+  });
+  $('#chapCount').textContent=arNum(CHAPTERS.length)+' بابًا';
+}
+function markChapter(v){
+  const k=chapterOf(v); if(k===curChapter) return;
+  if(curChapter>=0 && CHAPTERS[curChapter]?.li) CHAPTERS[curChapter].li.classList.remove('cur');
+  curChapter=k; if(k>=0 && CHAPTERS[k].li) CHAPTERS[k].li.classList.add('cur');
+}
+function openChapters(){
+  document.body.classList.add('showchap'); $('#chapBtn').setAttribute('aria-expanded','true');
+  const c=CHAPTERS[curChapter]; if(c&&c.li) c.li.scrollIntoView({block:'center'});
+  if(!IS_MOBILE) setTimeout(()=>$('#chapSearch').focus(),50);   // on phones the keyboard would cover the list
+}
+function closeChapters(){ document.body.classList.remove('showchap'); $('#chapBtn').setAttribute('aria-expanded','false'); }
+// go to a chapter: show its title and first verse, and put the yellow box on its first word
+function goChapter(k){
+  const c=CHAPTERS[k]; if(!c) return;
+  closeChapters(); hideFix(); reviewList=null;
+  const first=W.findIndex(w=>w.verse===c.from); if(first<0) return;
+  pos=first; clearTent(); afterChange(false);
+  // bring the chapter's title into view (on the scanned page: the line just above its first verse)
+  const pagemode=document.body.classList.contains('pagemode');
+  const target = pagemode ? (LINEBOX[c.from]||[])[0] : c.el;
+  // an instant jump: a smooth scroll across hundreds of pages is slow and can stop short
+  if(target) target.scrollIntoView({block: pagemode ? 'center' : 'start'});
+  if(listening && rec && !dict){ newSession(); try{ rec.abort(); }catch(_){} }   // a fresh speech session from here
+  if(sheikhMode==='listen') listenFrom(c.from);
+  if(!listening && !sheikhMode) $('#heardbar').textContent='الباب: '+c.title+' — ابدأ التسميع من البيت '+arNum(c.from);
+}
+$('#chapBtn').onclick=()=>document.body.classList.contains('showchap')?closeChapters():openChapters();
+$('#chapClose').onclick=closeChapters;
+$('#chapShade').onclick=closeChapters;
+$('#chapList').addEventListener('click',e=>{ const li=e.target.closest('li[data-k]'); if(li) goChapter(+li.dataset.k); });
+$('#chapList').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const li=e.target.closest('li[data-k]'); if(li) goChapter(+li.dataset.k); } });
+$('#chapSearch').addEventListener('input',e=>{
+  const q=norm(e.target.value); let shown=0;
+  for(const c of CHAPTERS){ const hit=!q || norm(c.title).includes(q); c.li.hidden=!hit; if(hit) shown++; }
+  let em=$('#chapList .empty'); if(!shown){ if(!em){ em=document.createElement('li'); em.className='empty'; em.textContent='لا يوجد باب بهذا الاسم'; $('#chapList').appendChild(em); } } else if(em) em.remove();
+});
+$('#chapSearch').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const c=CHAPTERS.find(c=>!c.li.hidden); if(c) goChapter(CHAPTERS.indexOf(c)); } });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape' && document.body.classList.contains('showchap')) closeChapters(); });
 
 /* ---------- boot ---------- */
 (async function init(){
