@@ -221,6 +221,12 @@
 
   dialog{border:none;border-radius:12px;padding:0;width:min(900px,94vw);box-shadow:0 10px 40px rgba(0,0,0,.25)}
 
+  /* personal notes, under their verse in the typed text */
+  .note{margin:2px 40px 12px 6px;padding:6px 12px 8px;background:#fbf6e6;border-inline-start:3px solid #d9b45a;border-radius:8px;
+        font:15px/1.8 "Noto Kufi Arabic",sans-serif;color:#5b4a26;white-space:pre-wrap}
+  .note .nlab{display:block;font-size:11px;color:#a08440;margin-bottom:1px}
+  @media (max-width:700px){ .note{margin:0 30px 12px 0;font-size:14px} }
+
   /* help */
   #helpBtn{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--accent);background:#fff;color:var(--accent);
            font:700 17px/1 "Noto Kufi Arabic",sans-serif;cursor:pointer;padding:0;flex:none}
@@ -397,7 +403,7 @@
         <dt><span class="kb">تثبيت التطبيق</span></dt><dd>يظهر عندما يمكن تثبيت التطبيق على جهازك، فيفتح من أيقونته مثل أي تطبيق.</dd>
         <dt><span class="kb">إعادة</span></dt><dd>يمسح كل الألوان ويعود إلى أول المتن.</dd>
         <dt><span class="kb">اللوحة</span></dt><dd>الإعدادات، وقائمة الأخطاء (انقر أي خطأ للانتقال إليه)، وما سمعه التطبيق.</dd>
-        <dt><span class="kb">النص…</span></dt><dd>لتعديل نص المتن عند الحاجة (للمتقدمين).</dd>
+        <dt><span class="kb">النص…</span></dt><dd><b>لإضافة ملاحظاتك للحفظ</b> (معنى كلمة، رمز، تنبيه على متشابه…): اكتب تحت البيت سطرًا يبدأ بـ <b>&gt;</b> أو بكلمة <b>ملاحظة:</b> ثم اضغط «حفظ». تظهر الملاحظة تحت بيتها في <span class="kb">النص المكتوب</span> فقط، لا على صفحات المتن، ولا يطلبها التسميع. تُحفظ في هذا المتصفح على هذا الجهاز.</dd>
         <dt><span class="kb">؟</span></dt><dd>يفتح هذه الصفحة.</dd>
       </dl>
     </section>
@@ -447,7 +453,8 @@
   </div>
   <textarea id="editor" spellcheck="false"></textarea>
   <div class="df">
-    <span>كل بيت في سطر، والشطران بينهما <b>*</b> . السطر الذي يبدأ بـ <b>#</b> عنوان باب لا يُسمَّع.</span>
+    <span><b>ملاحظاتك للحفظ:</b> اكتب تحت أي بيت سطرًا يبدأ بـ <b>&gt;</b> أو بكلمة <b>ملاحظة:</b> ثم ما تريد، واضغط «حفظ». تظهر الملاحظة تحت البيت في «النص المكتوب» فقط، ولا تظهر على الصفحات ولا تُطلب في التسميع.<br>
+    (كل بيت في سطر، والشطران بينهما <b>*</b>، والسطر الذي يبدأ بـ <b>#</b> عنوان باب. يُفضَّل ألّا تغيّر أبيات المتن نفسها.)</span>
     <span><button class="btn" id="editCancel">إلغاء</button> <button class="btn on" id="editSave">حفظ</button></span>
   </div>
 </dialog>
@@ -1258,7 +1265,7 @@ function save(){
     const st=W.map(w=>w.st==='ok'?'o':w.st==='bad'?'b':w.st==='miss'?'m':w.st==='fixed'?'f':'.').join('');
     const heard={}; W.forEach((w,i)=>{ if(w.heard) heard[i]=w.heard; });
     localStorage.setItem(STORE,JSON.stringify({
-      text:customText?text:null, h:hash(text), st, heard, pos,
+      text:customText?text:null, notes:NOTES, h:hash(text), st, heard, pos,
       thr, fs:$('#fs').value, lang:$('#lang').value, hide:document.body.classList.contains('hide'),
       autoJump:$('#autoJump').checked, livePop:$('#livePop').checked, reviewStop:$('#reviewStop').checked, pdfPage, pdfScale, showPdf:document.body.classList.contains('showpdf'),
       pageMode:document.body.classList.contains('pagemode')
@@ -1269,14 +1276,56 @@ function load(){ try{ return JSON.parse(localStorage.getItem(STORE))||{}; }catch
 
 /* ---------- text editor ---------- */
 let customText=false, defaultText='';
-$('#editBtn').onclick=()=>{ $('#editor').value=text; $('#editDlg').showModal(); };
+/* Personal notes. In the editor, a line starting with ">" (or "<", "»", "«") or with "ملاحظة:" is a note
+   for the verse above it. Notes are kept apart from the matn (NOTES[verse] = [lines]): they show under
+   their verse in the typed text only, are never expected in the recitation, do not touch the scanned
+   pages, and survive updates of the matn. */
+let NOTES={};
+// the same matn whatever the line endings or blank lines (the editor box turns Windows line endings into plain ones)
+const canon=s=>String(s||'').replace(/\r\n?/g,'\n').split('\n').map(l=>l.trim()).filter(Boolean).join('\n');
+const NOTE_RE=/^\s*(?:[<>«»]|ملاحظة\s*[:：])\s*/;
+function editorText(base=text){
+  const out=[]; let vn=0;
+  if(NOTES[0]) NOTES[0].forEach(n=>out.push('> '+n));
+  for(const raw of base.split(/\r?\n/)){
+    out.push(raw);
+    const l=raw.trim(); if(!l||l.startsWith('#')) continue;
+    vn++; if(NOTES[vn]) NOTES[vn].forEach(n=>out.push('> '+n));
+  }
+  return out.join('\n');
+}
+function splitEditor(t){
+  const matn=[], notes={}; let vn=0;
+  for(const raw of t.split(/\r?\n/)){
+    if(NOTE_RE.test(raw)){ const n=raw.replace(NOTE_RE,'').trim(); if(n) (notes[vn]=notes[vn]||[]).push(n); continue; }
+    matn.push(raw);
+    const l=raw.trim(); if(l && !l.startsWith('#')) vn++;
+  }
+  return {matn:matn.join('\n'), notes};
+}
+function renderNotes(){
+  document.querySelectorAll('#textpane .note').forEach(e=>e.remove());
+  for(const [k,lines] of Object.entries(NOTES)){
+    const v=+k; const anchor = v>0 ? VERSES[v-1] : $('#textpane').firstChild;
+    if(!anchor || !lines.length) continue;
+    const d=document.createElement('div'); d.className='note';
+    const lab=document.createElement('span'); lab.className='nlab'; lab.textContent='ملاحظتي';
+    d.appendChild(lab);
+    for(const n of lines){ const p=document.createElement('div'); p.textContent=n; d.appendChild(p); }
+    if(v>0) anchor.after(d); else $('#textpane').prepend(d);
+  }
+}
+$('#editBtn').onclick=()=>{ $('#editor').value=editorText(); $('#editDlg').showModal(); };
 $('#editCancel').onclick=()=>$('#editDlg').close();
 $('#editSave').onclick=()=>{
-  const t=$('#editor').value;
-  if(t!==text){ customText = t!==defaultText; render(t); if(LAYOUT) buildPages(); afterChange(); updateStats(); }
+  const {matn,notes}=splitEditor($('#editor').value);
+  NOTES=notes;
+  // the matn itself changed (not just notes): redraw it; the scanned pages fit only the original matn
+  if(canon(matn)!==canon(text)){ customText = canon(matn)!==canon(defaultText); render(customText ? matn : defaultText); if(LAYOUT) buildPages(); afterChange(); updateStats(); }
+  renderNotes(); save();
   $('#editDlg').close();
 };
-$('#reloadDefault').onclick=()=>{ if(defaultText) $('#editor').value=defaultText; };
+$('#reloadDefault').onclick=()=>{ if(defaultText) $('#editor').value=editorText(defaultText); };   // the original matn, keeping your notes
 $('#txtFile').onchange=async e=>{ const f=e.target.files[0]; if(f) $('#editor').value=(await f.text()).normalize('NFKC'); };
 
 /* ---------- PDF viewer (scanned pages) ---------- */
@@ -1415,8 +1464,9 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape' && document.body.cl
   const s=load();
   try{ const r=await fetch('matn.txt',{cache:'no-cache'}); if(r.ok) defaultText=(await r.text()).replace(/^﻿/,''); }catch(_){}
   if(!defaultText) defaultText='# نص تجريبي — افتح «النص…» لإضافة المتن\nبدأت ببسم الله في النظم أولا * تبارك رحمانا رحيما وموئلا';
-  customText=!!s.text;
-  render(s.text||defaultText);
+  customText=!!s.text && canon(s.text)!==canon(defaultText);
+  render(customText ? s.text : defaultText);
+  if(s.notes && typeof s.notes==='object'){ NOTES=s.notes; renderNotes(); }
   if(s.thr){ thr=+s.thr; $('#thr').value=thr; $('#thrV').textContent=thr.toFixed(2); }
   if(s.fs){ $('#fs').value=s.fs; document.documentElement.style.setProperty('--fs',s.fs+'px'); }
   if(s.lang) $('#lang').value=s.lang;
