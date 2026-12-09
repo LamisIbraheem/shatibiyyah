@@ -220,6 +220,38 @@
   }
 
   dialog{border:none;border-radius:12px;padding:0;width:min(900px,94vw);box-shadow:0 10px 40px rgba(0,0,0,.25)}
+
+  /* help */
+  #helpBtn{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--accent);background:#fff;color:var(--accent);
+           font:700 17px/1 "Noto Kufi Arabic",sans-serif;cursor:pointer;padding:0;flex:none}
+  #helpBtn:hover{background:var(--accent-2)}
+  #helpDlg{width:min(680px,94vw);max-height:88vh;display:none;flex-direction:column;background:var(--paper);color:var(--ink)}
+  #helpDlg[open]{display:flex}
+  #helpDlg::backdrop{background:rgba(30,25,15,.35)}
+  .hhead{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .hhead h2{margin:0;flex:1;font:700 24px Amiri,serif;color:var(--accent)}
+  #helpClose{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+  .hbody{overflow-y:auto;padding:4px 18px 18px;font-size:14.5px;line-height:1.85}
+  .hbody section{padding:10px 0;border-bottom:1px dashed var(--line)} .hbody section:last-child{border-bottom:none}
+  .hbody h3{margin:4px 0 6px;font-size:16px;color:var(--accent)}
+  .hbody ol,.hbody ul{margin:0;padding-inline-start:22px}
+  .hbody dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 12px;align-items:baseline}
+  .hbody dt{text-align:start} .hbody dd{margin:0}
+  .hbody .tip{background:#f3f0e4;border-radius:8px;padding:6px 10px;margin:8px 0 0}
+  .kb{display:inline-block;border:1px solid var(--line);background:#fff;border-radius:8px;padding:1px 9px;font-size:13px;white-space:nowrap;line-height:1.7}
+  .kb-mic{background:var(--accent);color:#fff;border-color:var(--accent);border-radius:999px}
+  .kb-stop{background:var(--bad);color:#fff;border-color:var(--bad);border-radius:999px}
+  .kb-on{background:var(--accent-2);border-color:var(--accent);color:var(--accent)}
+  .kb-next{border-color:var(--accent);color:var(--accent);font-weight:600}
+  .kb-round{border-radius:50%;border-color:var(--accent);color:var(--accent);padding:1px 8px}
+  .kb-cur{background:rgba(255,210,50,.55);box-shadow:0 0 0 2px #e9b500;border-color:transparent}
+  .legend2{list-style:none;padding:0 !important}
+  .legend2 li{margin:4px 0}
+  .sw{display:inline-block;font:700 17px Amiri,serif;min-width:58px;text-align:center;border-radius:6px;margin-inline-end:8px}
+  .sw-ok{color:var(--ok)} .sw-bad{color:var(--bad)} .sw-miss{color:var(--miss)} .sw-fix{color:var(--fix)}
+  .sw-cur{background:rgba(255,210,50,.55);box-shadow:0 0 0 2px #e9b500}
+  body.noaudio .needs-audio{display:none}
+  @media (max-width:700px){ .hbody dl{grid-template-columns:minmax(0,1fr)} .hbody dd{margin:0 0 6px} .hbody{font-size:14px} }
   dialog .dh{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   dialog .dh h2{margin:0;font-size:16px;flex:1}
   dialog textarea{width:100%;height:60vh;border:none;padding:12px 16px;font-family:Amiri,serif;font-size:18px;line-height:1.8;resize:vertical;direction:rtl}
@@ -232,6 +264,7 @@
 <body class="booting">
 <header>
   <h1>تسميع الشاطبية</h1>
+  <button id="helpBtn" title="طريقة الاستخدام" aria-label="طريقة الاستخدام">؟</button>
   <button id="mic" title="ابدأ/أوقف الاستماع"><span class="dot"></span><span id="micLabel">ابدأ التسميع</span></button>
   <button id="playBtn" title="استمع إلى الشيخ في هذا البيت" aria-label="استمع إلى الشيخ في هذا البيت"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="pl" d="M8 5v14l11-7z" fill="currentColor"/><g class="ps" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></g></svg></button>
   <div class="tools">
@@ -327,6 +360,84 @@
     </div>
   </aside>
 </main>
+
+<dialog id="helpDlg" aria-labelledby="helpTitle">
+  <div class="hhead"><h2 id="helpTitle">طريقة الاستخدام</h2><button class="btn" id="helpClose">فهمت، ابدأ</button></div>
+  <div class="hbody">
+
+    <section>
+      <h3>١. ابدأ التسميع</h3>
+      <ol>
+        <li>اضغط <span class="kb kb-mic">● ابدأ التسميع</span> واسمح للمتصفح باستخدام الميكروفون.</li>
+        <li>اقرأ من الكلمة التي عليها <span class="kb kb-cur">الإطار الأصفر</span>. يتحرك الإطار مع قراءتك.</li>
+        <li>لتبدأ من موضع آخر: <b>انقر أي كلمة</b>، أو اختر بابًا من <span class="kb">الأبواب</span>.</li>
+        <li>للإيقاف اضغط <span class="kb kb-stop">● إيقاف</span>.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h3>٢. معاني الألوان</h3>
+      <ul class="legend2">
+        <li><span class="sw sw-ok">كلمة</span> أخضر: قُرئت صحيحة.</li>
+        <li><span class="sw sw-bad">كلمة</span> أحمر: قُرئت خطأً.</li>
+        <li><span class="sw sw-miss">كلمة</span> برتقالي: سقطت (لم تُقرأ).</li>
+        <li><span class="sw sw-fix">كلمة</span> أزرق: أخطأت فيها ثم صحّحتها.</li>
+        <li><span class="sw sw-cur">كلمة</span> الإطار الأصفر: الكلمة التي ينتظر التطبيق قراءتها.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h3>٣. الأزرار في أعلى الصفحة</h3>
+      <dl>
+        <dt><span class="kb">الأبواب</span></dt><dd>قائمة أبواب المتن وسوره. اختر بابًا لتنتقل إليه وتبدأ التسميع من أول بيت فيه. فيها خانة للبحث.</dd>
+        <dt class="needs-audio"><span class="kb">تلاوة المتن</span></dt><dd class="needs-audio">يتلو الشيخ عبد الرشيد صوفي المتن بيتًا بعد بيت من البيت الحالي، والصفحة تتابع معه. اضغطه مرة أخرى للإيقاف.</dd>
+        <dt class="needs-audio"><span class="kb kb-round">▶</span></dt><dd class="needs-audio">بجوار زر التسميع: يتلو الشيخ <b>البيت الحالي</b> فقط.</dd>
+        <dt><span class="kb">النص المكتوب</span> / <span class="kb">صفحات المتن</span></dt><dd>التبديل بين صفحات المتن المصوّرة والنص المكتوب.</dd>
+        <dt><span class="kb">إخفاء النص</span></dt><dd>وضع الحفظ: تُغطّى الكلمات، وتظهر كل كلمة عند قراءتها.</dd>
+        <dt><span class="kb">تثبيت التطبيق</span></dt><dd>يظهر عندما يمكن تثبيت التطبيق على جهازك، فيفتح من أيقونته مثل أي تطبيق.</dd>
+        <dt><span class="kb">إعادة</span></dt><dd>يمسح كل الألوان ويعود إلى أول المتن.</dd>
+        <dt><span class="kb">اللوحة</span></dt><dd>الإعدادات، وقائمة الأخطاء (انقر أي خطأ للانتقال إليه)، وما سمعه التطبيق.</dd>
+        <dt><span class="kb">النص…</span></dt><dd>لتعديل نص المتن عند الحاجة (للمتقدمين).</dd>
+        <dt><span class="kb">؟</span></dt><dd>يفتح هذه الصفحة.</dd>
+      </dl>
+    </section>
+
+    <section>
+      <h3>٤. بطاقة التصحيح</h3>
+      <p>تظهر عند الخطأ، أو عند النقر على كلمة ملوّنة بالأحمر أو البرتقالي أو الأزرق. فيها الكلمة الصحيحة، وما سُمِع، والبيت كاملًا، وهذه الأزرار:</p>
+      <dl>
+        <dt class="needs-audio"><span class="kb kb-on">صوت الشيخ</span></dt><dd class="needs-audio">تلاوة الشيخ لهذا البيت.</dd>
+        <dt><span class="kb">نطق الكلمة</span></dt><dd>ينطق الهاتف الكلمة الصحيحة.</dd>
+        <dt><span class="kb">أعد البيت</span></dt><dd>يغلق البطاقة ويبدأ الاستماع من أول البيت لتعيد قراءته.</dd>
+        <dt><span class="kb kb-next">الخطأ التالي ‹</span></dt><dd>ينتقل إلى الخطأ التالي.</dd>
+        <dt><span class="kb">✕</span></dt><dd>يغلق البطاقة وينقل الإطار الأصفر إلى أول البيت التالي.</dd>
+      </dl>
+      <p class="tip"><b>ضغطة مطوّلة</b> على أي كلمة (أو النقر بالزر الأيمن على الحاسوب) تفتح بطاقة بيتها مع صوت الشيخ، ولو لم يكن فيها خطأ.</p>
+      <p class="tip">عند <b>إيقاف التسميع</b> تُعرض أخطاء تلك القراءة واحدًا بعد واحد للمراجعة.</p>
+    </section>
+
+    <section>
+      <h3>٥. الإعدادات (في «اللوحة»)</h3>
+      <ul>
+        <li><b>اللهجة</b>: لهجة التعرّف على الكلام. جرّب غيرها إن كان التعرّف ضعيفًا.</li>
+        <li><b>دقة المطابقة</b>: كلما ارتفعت كان التطبيق أشدّ في الحكم على الكلمة. اخفضها إن ظهرت كلمات صحيحة بالأحمر.</li>
+        <li><b>القفز تلقائيًا</b>: إن بدأت القراءة من موضع آخر ينتقل التطبيق إليه.</li>
+        <li><b>أظهر التصحيح فور الخطأ</b>: أطفئه إن أردت القراءة دون مقاطعة، ثم راجع الأخطاء عند الإيقاف.</li>
+        <li><b>راجع الأخطاء عند إيقاف التسميع</b>.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h3>٦. نصائح</h3>
+      <ul>
+        <li>استخدم <b>Google Chrome</b> على أندرويد أو <b>Safari</b> على الآيفون. لا يعمل التسميع في Firefox ولا Brave، ولا داخل واتساب وإنستغرام: افتح الرابط في المتصفح.</li>
+        <li>التسميع وصوت الشيخ يحتاجان اتصالًا بالإنترنت. الصفحات التي فتحتها من قبل تبقى محفوظة.</li>
+        <li>اقرأ بصوت واضح وسرعة معتدلة، وفي مكان هادئ.</li>
+        <li>تقدّمك (الألوان والموضع) محفوظ في هذا المتصفح على هذا الجهاز.</li>
+      </ul>
+    </section>
+  </div>
+</dialog>
 
 <dialog id="editDlg">
   <div class="dh">
@@ -1232,6 +1343,17 @@ $('#installBtn').onclick=async()=>{
 };
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
+/* ---------- help ---------- */
+const HELP_SEEN='shatibiyyah.helpSeen';
+function openHelp(){ const d=$('#helpDlg'); if(!d.open){ try{ d.showModal(); }catch(_){ d.setAttribute('open',''); } } d.querySelector('.hbody').scrollTop=0; }
+function closeHelp(){ const d=$('#helpDlg'); try{ d.close(); }catch(_){ d.removeAttribute('open'); } try{ localStorage.setItem(HELP_SEEN,'1'); }catch(_){} }
+$('#helpBtn').onclick=openHelp;
+$('#helpClose').onclick=closeHelp;
+$('#helpDlg').addEventListener('close',()=>{ try{ localStorage.setItem(HELP_SEEN,'1'); }catch(_){} });
+$('#helpDlg').addEventListener('click',e=>{ if(e.target===$('#helpDlg')) closeHelp(); });   // a tap outside closes it
+// the first visit opens the guide once
+function helpOnFirstVisit(){ let seen=false; try{ seen=!!localStorage.getItem(HELP_SEEN); }catch(_){ seen=true; } if(!seen) openHelp(); }
+
 /* ---------- chapter list ---------- */
 let curChapter=-1;
 function chapterOf(v){ let lo=0,hi=CHAPTERS.length-1,k=-1; while(lo<=hi){ const m=(lo+hi)>>1; if(CHAPTERS[m].from<=v){ k=m; lo=m+1; } else hi=m-1; } return k; }
@@ -1289,7 +1411,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape' && document.body.cl
 /* ---------- boot ---------- */
 (async function init(){
   setTimeout(()=>document.body.classList.remove('booting'),8000);   // never stay blank if something fails
-  if(window.claude&&window.claude.use){ $('#playBtn').hidden=true; $('#listenBtn').hidden=true; }   // no remote audio in an artifact
+  if(window.claude&&window.claude.use){ $('#playBtn').hidden=true; $('#listenBtn').hidden=true; document.body.classList.add('noaudio'); }   // no remote audio in an artifact
   const s=load();
   try{ const r=await fetch('matn.txt',{cache:'no-cache'}); if(r.ok) defaultText=(await r.text()).replace(/^﻿/,''); }catch(_){}
   if(!defaultText) defaultText='# نص تجريبي — افتح «النص…» لإضافة المتن\nبدأت ببسم الله في النظم أولا * تبارك رحمانا رحيما وموئلا';
@@ -1318,6 +1440,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape' && document.body.cl
   else $('#modeBtn').hidden=true;
   fitFont(); document.fonts && document.fonts.ready.then(fitFont);
   document.body.classList.remove('booting');
+  helpOnFirstVisit();
   showCur(true); updateStats();
   if(!SR && !IN_ARTIFACT) msg('المتصفح لا يدعم التعرّف على الكلام. استخدم Google Chrome أو Microsoft Edge.');
   // the PDF side viewer only when matn.pdf is shipped with the app
