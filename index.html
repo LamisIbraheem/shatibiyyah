@@ -1276,7 +1276,7 @@ function setMicUI(){ $('#mic').classList.toggle('live',listening); $('#micLabel'
 function startRec(){
   if(!SR){ msg('المتصفح لا يدعم التعرّف على الكلام. استخدم Google Chrome أو Microsoft Edge.'); return; }
   if(location.protocol==='file:') msg('تنبيه: افتح الصفحة عبر http://localhost (شغّل serve.ps1) ليعمل الميكروفون بثبات.');
-  rec=new SR(); rec.lang=$('#lang').value; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=5;
+  rec=new SR(); rec.lang=$('#lang').value; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
   rec.onstart=()=>{ newSession(); resetUtt(); };
   rec.onresult=handleResults;
   rec.onerror=e=>{
@@ -1339,25 +1339,13 @@ function newWords(t){
   sess.done=sess.done.concat(T);
   return T;
 }
-// The recogniser may offer several guesses for a phrase: use the one that fits the matn best from here.
-function bestGuess(r){
-  if(r.length<2) return r[0].transcript.trim();
-  let best=r[0].transcript.trim(), bs=-Infinity;
-  for(let a=0;a<r.length;a++){
-    const t=r[a].transcript.trim(); let T=toks(t);
-    if(IS_MOBILE && sess.done.length){ const k=repeatedPrefix(T,sess.done); if(k>=0) T=T.slice(k); }
-    T=T.slice(Math.min(utt.done,T.length));
-    if(!T.length){ if(a===0){ best=t; bs=0; } continue; }
-    const res=align(T,Math.min(pos,W.length-1));
-    const score=res.matches*2-(T.length-res.matches) - a*0.25;   // fit first, the recogniser's own order second
-    if(score>bs){ bs=score; best=t; }
-  }
-  return best;
-}
+/* Only the recogniser's own first guess is used: the words it thinks were said. (Choosing among its
+   other guesses the one that fits the matn best turned deliberate mistakes green whenever a lower-ranked
+   guess happened to hold the matn's words.) */
 function handleResults(e){
   let interim='';
   for(let i=e.resultIndex;i<e.results.length;i++){
-    const r=e.results[i], t=r.isFinal ? bestGuess(r) : r[0].transcript.trim();
+    const r=e.results[i], t=r[0].transcript.trim();
     if(r.isFinal){
       if(!IS_MOBILE){ if(i<=sess.idx) continue; sess.idx=i; }
       const W2=newWords(t); if(!W2.length) continue;
