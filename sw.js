@@ -4,7 +4,7 @@
    - Scanned pages, icons, fonts and libraries: saved on first view and served from the phone after that.
    - The sheikh's audio (archive.org) and the speech service are not cached: they need the internet.
    Bump VERSION when the scanned pages or icons change, so phones fetch them again. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const APP = 'shatibiyyah-app-' + VERSION;
 const ASSETS = 'shatibiyyah-assets-' + VERSION;
 const SHELL = ['./', 'index.html', 'matn.txt', 'layout.json', 'recitation.json', 'manifest.webmanifest',
@@ -44,8 +44,9 @@ self.addEventListener('fetch', e => {
   }
 
   if (url.origin === self.location.origin) {
-    // the app: fresh from the network, the saved copy when offline
-    e.respondWith(fetch(req).then(res => {
+    // the app: fresh from the server (not the browser's saved copy, which may be minutes old),
+    // the saved copy only when offline
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(APP).then(c => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || caches.match('index.html'))));
