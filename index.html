@@ -721,6 +721,62 @@ function wordBoxes(toks,x0,x1,gaps,withNumber,vn){
   items.forEach((it,k)=>{ if(it.t) out.push({t:it.t,r:bounds[k],l:bounds[k+1]}); });
   return out;
 }
+/* Word boxes from the ink itself. Arabic words come apart into pieces after the letters that do not
+   join the next one (ا د ذ ر ز و ة ء): كالاترج = كا|لا|تر|ج (4), حاليه = حا|ليه (2). The scan's pieces
+   (layout.json, per half-line, right to left, without dots and marks) are handed to the words in reading
+   order so that each word gets about its number of pieces and its share of the width. The word edges then
+   fall between pieces, also where a letter's tail reaches under the next word. */
+const NONJOIN_P='اأإآٱدذرزوؤءة';
+const WB={width:1, count:0.4, gap:1.2};   // weights of the three clues when placing word edges
+function pieceCount(word){
+  let n=0, start=true;
+  for(const ch of word.normalize('NFKC').replace(MARKS,'')){
+    if(!/[ء-يٱ]/.test(ch)) continue;
+    if(start){ n++; start=false; }
+    if(NONJOIN_P.includes(ch)) start=true;
+  }
+  return Math.max(1,n);
+}
+function wordBoxesFromInk(toks,comps,withNumber,vn){
+  // the ink pieces, right to left; a small piece lying inside a bigger one (a mark within a letter) joins it
+  let P=comps.split(',').filter(Boolean).map(s=>{ const [l,r]=s.split('-').map(Number); return {l,r}; });
+  P=P.filter((p,k)=>!P.some((o,j)=>j!==k && o.r-o.l>p.r-p.l && p.l>=o.l-1 && p.r<=o.r+1));
+  P.sort((a,b)=>b.r-a.r);
+  const items=toks.map(t=>({t, w:tokWidth(t.raw), p:pieceCount(t.raw)}));
+  if(withNumber) items.unshift({t:null, w:tokWidth(arNum(vn)+'-')*0.9, p:String(vn).length+1});
+  const N=items.length, K=P.length;
+  if(K<N) return null;
+  const span=Math.max(...P.map(p=>p.r))-Math.min(...P.map(p=>p.l));
+  const scale=span/items.reduce((a,b)=>a+b.w,0);
+  // D[i][k]: best cost giving the first k pieces to the first i items
+  const INF=1e9, D=Array.from({length:N+1},()=>new Float64Array(K+1).fill(INF)), B=Array.from({length:N+1},()=>new Int32Array(K+1));
+  D[0][0]=0;
+  for(let i=1;i<=N;i++){
+    const it=items[i-1], exp=Math.max(8,it.w*scale);
+    for(let k=i;k<=K-(N-i);k++){
+      let lo=Infinity, hi=-Infinity;
+      for(let s=k;s>=i;s--){                                  // pieces s..k (1-based) for item i
+        lo=Math.min(lo,P[s-1].l); hi=Math.max(hi,P[s-1].r);
+        if(D[i-1][s-1]>=INF) continue;
+        const cnt=k-s+1, width=hi-lo;
+        if(cnt>it.p+6) break;
+        // the blank gap after this word (to the next piece on the left): gaps between words tend to be wider
+        const gapAfter = k<K ? Math.max(0, P[k-1].l-P[k].r-1) : 16;
+        const c=D[i-1][s-1] + WB.width*((width-exp)/exp)**2 + WB.count*((cnt-it.p)**2)/it.p - WB.gap*Math.min(gapAfter,16)/16;
+        if(c<D[i][k]){ D[i][k]=c; B[i][k]=s; }
+      }
+    }
+  }
+  if(D[N][K]>=INF) return null;
+  const out=[]; let k=K;
+  for(let i=N;i>=1;i--){
+    const s=B[i][k]; let lo=Infinity, hi=-Infinity;
+    for(let q=s;q<=k;q++){ lo=Math.min(lo,P[q-1].l); hi=Math.max(hi,P[q-1].r); }
+    if(items[i-1].t) out.unshift({t:items[i-1].t, l:lo-1, r:hi+1});
+    k=s-1;
+  }
+  return out;
+}
 function buildPages(){
   if(!LAYOUT) return;
   const pv=$('#pageview'); pv.innerHTML=''; LINEBOX=[]; COVERS=[];
@@ -729,13 +785,13 @@ function buildPages(){
     const div=document.createElement('div'); div.className='pg'; div.style.aspectRatio=pg.w+'/'+pg.h; div.dataset.p=pg.p;
     const img=document.createElement('img'); img.src=pg.img; img.loading='lazy'; img.alt='صفحة'; div.appendChild(img);
     const pct=(v,t)=>(100*v/t).toFixed(3)+'%';
-    for(const [vn,part,x0,x1,y0,y1,gaps] of pg.b){
+    for(const [vn,part,x0,x1,y0,y1,gaps,comps] of pg.b){
       const toks=(VTOK[vn]||[])[part]; if(!toks) continue;
       const pad=6;
       const line=document.createElement('div'); line.className='oline';
       Object.assign(line.style,{left:pct(x0-pad,pg.w),width:pct(x1-x0+2*pad,pg.w),top:pct(y0-pad,pg.h),height:pct(y1-y0+2*pad,pg.h)});
       div.appendChild(line); (LINEBOX[vn]=LINEBOX[vn]||[]).push(line);
-      const boxes=wordBoxes(toks,x0,x1,gaps?String(gaps).split(',').filter(Boolean):[],part===0,vn);
+      const boxes=(comps && wordBoxesFromInk(toks,String(comps),part===0,vn)) || wordBoxes(toks,x0,x1,gaps?String(gaps).split(',').filter(Boolean):[],part===0,vn);
       const ws=[];
       for(const b of boxes){
         if(b.t.i<0) continue;
@@ -942,12 +998,16 @@ function applyWords(R,live=false){
   if((!live || utt.start===null) && !relocate(R,live)) return 0;
   let res;
   if(live){
-    // a live guess only ever turns words green: its words up to the first doubtful one are marked,
-    // the doubtful one and the rest wait for the settled result
+    // a live guess only ever turns words green. A doubtful word followed by at least two clean words is
+    // passed over (left uncoloured for the settled result to judge), so one hard word cannot hold the
+    // yellow box; otherwise the words up to the first doubtful one are marked and the rest wait.
     let j=R.length; res=align(R,pos);
-    while(j>0 && res.ops.some(op=>op.t!=='ok')){ j--; if(j) res=align(R.slice(0,j),pos); }
-    if(!j) return 0;
-    R=R.slice(0,j);
+    const okTail=ops=>{ let t=0; for(let q=ops.length-1;q>=0 && ops[q].t==='ok';q--) t++; return t; };
+    if(res.ops.some(op=>op.t!=='ok') && !(okTail(res.ops)>=2 && res.matches>=2)){
+      while(j>0 && res.ops.some(op=>op.t!=='ok')){ j--; if(j) res=align(R.slice(0,j),pos); }
+      if(!j) return 0;
+      R=R.slice(0,j);
+    }
     if(utt.start===null) utt.start=pos;
   } else {
     // self-correction: repeating the word just marked wrong fixes it
@@ -964,6 +1024,7 @@ function applyWords(R,live=false){
   }
   let newBad=-1;
   for(const op of res.ops){
+    if(live && op.t!=='ok') continue;                  // live: only green; the rest is for the settled result
     keep(op.e);
     if(op.t==='ok') markRight(op.e);
     else if(op.t==='bad'){ setSt(op.e,'bad',op.r); newBad=op.e; sessMist.add(op.e); }
