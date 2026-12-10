@@ -906,7 +906,7 @@ function findAnchor(R){
   }
   return bs>=K ? best : null;
 }
-const toks=t=>t.split(/\s+/).map(raw=>({raw,n:norm(raw)})).filter(x=>x.n);
+const toks=t=>t.split(/\s+/).map(w=>w.replace(/[.,،؛;:!?؟«»"'()\[\]…\-]+/g,'')).map(raw=>({raw,n:norm(raw)})).filter(x=>x.n);
 
 /* ---------- handling recognised speech ---------- */
 // The live guess marks a few words lightly (tent) and moves the yellow box ahead. Only those few elements
@@ -1637,7 +1637,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-10 · 9';
+const APP_VERSION='2026-12-10 · 10';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
