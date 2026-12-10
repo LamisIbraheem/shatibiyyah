@@ -102,15 +102,16 @@
   /* the yellow box on the scanned page is its own layer beneath the word (see placeMark), so it
      also shows on words that are already coloured */
   .curmark{position:absolute;z-index:1;border-radius:5px;background:rgba(255,210,50,.6);mix-blend-mode:multiply;box-shadow:0 0 0 3px #e9b500;pointer-events:none}
-  body.tentative .curmark:not(.tentmark){display:none}
   .ow:hover{outline:2px dashed #0f6b5c}
   /* the yellow box following the live guess */
-  body.tentative .w.cur{background:none;box-shadow:none}
+  .w.cur.tentoff{background:none;box-shadow:none}
   .w.tcur{background:var(--cur);box-shadow:0 0 0 2px #f1d46a}
-  body.hide .ow:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tent){background:#f3ecd8;mix-blend-mode:normal}
-  body.hide .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed){background:#fbe39a;mix-blend-mode:normal}
-  body.hide .ow.tcur:not(.ok):not(.bad):not(.miss):not(.fixed){background:#fbe39a;mix-blend-mode:normal}
-  body.hide.tentative .ow.cur:not(.ok):not(.bad):not(.miss):not(.fixed):not(.tcur){background:#f3ecd8}
+  /* memorisation mode on the pages: strips hide the words not yet recited (updateCovers) */
+  .hcover{position:absolute;z-index:3;display:none;background:#f1e8d2;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(150,125,70,.22);pointer-events:none}
+  body.hide .hcover{display:block}
+  body.hide .curmark{z-index:4}
+  /* skip drawing pages that are off screen: keeps the app quick on phones */
+  .pg{content-visibility:auto}
 
   /* install */
   #installBtn{border-color:var(--accent);color:var(--accent);font-weight:600}
@@ -472,22 +473,32 @@ function norm(s){
     .replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/ء/g,'')
     .replace(/[^ء-ي]/g,'');
 }
+// Letters speech recognition often confuses in recited Arabic: swapping one for another of the same
+// group costs a third of a full mistake.
+const CONFUSE={}; for(const g of ['ضظد','ذزظ','سصث','تط','قك','حه','عا','غخ']) for(const x of g) for(const y of g) if(x!==y) (CONFUSE[x]=CONFUSE[x]||new Set()).add(y);
+const subCost=(x,y)=>x===y?0:(CONFUSE[x]&&CONFUSE[x].has(y)?0.35:1);
 function lev(a,b){
   const m=a.length,n=b.length; if(!m) return n; if(!n) return m;
   let p=new Array(n+1), c=new Array(n+1);
   for(let j=0;j<=n;j++) p[j]=j;
   for(let i=1;i<=m;i++){ c[0]=i;
-    for(let j=1;j<=n;j++) c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));
+    for(let j=1;j<=n;j++) c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+subCost(a[i-1],b[j-1]));
     [p,c]=[c,p]; }
   return p[n];
 }
 const ratio=(a,b)=>{const L=Math.max(a.length,b.length);return L?1-lev(a,b)/L:1;};
 const trimTail=s=>s.length>2?s.replace(/[اوي]$/,''):s;   // ألف الإطلاق، صلة الميم…
+// a leading و / ف (and) that the recogniser dropped or added
+const trimConj=s=>s.length>2&&(s[0]==='و'||s[0]==='ف')?s.slice(1):s;
 const simCache=new Map();
 function sim(a,b){
   if(a===b) return 1;
   const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
   s=Math.max(ratio(a,b), ratio(trimTail(a),trimTail(b))*0.97);
+  if(s<0.9){
+    const ca=trimConj(a), cb=trimConj(b);
+    if(ca!==a||cb!==b) s=Math.max(s, ratio(ca,b)*0.8, ratio(a,cb)*0.8, ratio(trimTail(ca),trimTail(cb))*0.78);   // just under the default threshold: a dropped و is a real mistake, but it lines up as one wrong word
+  }
   if(simCache.size>50000) simCache.clear();
   simCache.set(k,s); return s;
 }
@@ -646,7 +657,7 @@ function showCur(scroll=true){
   curOv = pos<W.length ? w.ov||null : null;
   if(curEl) curEl.classList.add('cur');
   if(curOv) curOv.classList.add('cur');
-  placeMark(curMark,curOv);
+  placeMark(curMark,curOv); updateCovers();
   const v=VERSES[w.verse-1];
   if(v!==activeVerse){
     activeVerse&&activeVerse.classList.remove('active'); v.classList.add('active'); activeVerse=v;
@@ -696,7 +707,7 @@ function wordBoxes(toks,x0,x1,gaps,withNumber,vn){
 }
 function buildPages(){
   if(!LAYOUT) return;
-  const pv=$('#pageview'); pv.innerHTML=''; LINEBOX=[];
+  const pv=$('#pageview'); pv.innerHTML=''; LINEBOX=[]; COVERS=[];
   W.forEach(w=>w.ov=null);
   for(const pg of LAYOUT.pages){
     const div=document.createElement('div'); div.className='pg'; div.style.aspectRatio=pg.w+'/'+pg.h; div.dataset.p=pg.p;
@@ -709,15 +720,42 @@ function buildPages(){
       Object.assign(line.style,{left:pct(x0-pad,pg.w),width:pct(x1-x0+2*pad,pg.w),top:pct(y0-pad,pg.h),height:pct(y1-y0+2*pad,pg.h)});
       div.appendChild(line); (LINEBOX[vn]=LINEBOX[vn]||[]).push(line);
       const boxes=wordBoxes(toks,x0,x1,gaps?String(gaps).split(',').filter(Boolean):[],part===0,vn);
+      const ws=[];
       for(const b of boxes){
         if(b.t.i<0) continue;
         const o=document.createElement('div'); o.className='ow'; o.dataset.i=b.t.i;
         Object.assign(o.style,{left:pct(b.l-2,pg.w),width:pct(b.r-b.l+4,pg.w),top:pct(y0-pad,pg.h),height:pct(y1-y0+2*pad,pg.h)});
         const w=W[b.t.i]; w.ov=o; if(w.st) o.classList.add(w.st); o.title=w.el.title;
-        div.appendChild(o);
+        div.appendChild(o); ws.push({i:b.t.i, r:b.r});
+      }
+      // memorisation mode: one strip per half-line hides the words not yet recited (see updateCovers)
+      if(ws.length){
+        const cov=document.createElement('div'); cov.className='hcover';
+        Object.assign(cov.style,{top:pct(y0-pad,pg.h),height:pct(y1-y0+2*pad,pg.h)});
+        div.appendChild(cov);
+        COVERS.push({cov, x0:x0-pad, pw:pg.w, pct, ws, first:ws[0].i, last:ws[ws.length-1].i, edge:null});
       }
     }
     pv.appendChild(div);
+  }
+  updateCovers(true);
+}
+/* Memorisation mode on the scanned pages. The words are read right to left, so on each half-line the
+   words not yet recited form one stretch on the left. One strip hides that stretch, cut at the right edge
+   of the next word to recite (that edge lies in the gap between two words). Hiding each word on its own
+   left slivers of the neighbouring words showing, which looked like misspelt words. */
+let COVERS=[];
+function updateCovers(all=false){
+  if(!document.body.classList.contains('hide') && !all) return;
+  for(const c of COVERS){
+    let edge;                                            // x where the hidden stretch ends (page pixels)
+    if(c.last<pos) edge=c.x0;                            // all recited: nothing hidden
+    else if(c.first>=pos) edge=c.ws[0].r+3;              // nothing recited yet: hide all words (not the verse number)
+    else { const k=c.ws.find(w=>w.i>=pos); edge=k.r+3; }
+    if(edge===c.edge) continue;
+    c.edge=edge;
+    const wd=Math.max(0,edge-c.x0);
+    c.cov.style.left=c.pct(c.x0,c.pw); c.cov.style.width=c.pct(wd,c.pw); c.cov.style.display=wd>0?'':'none';
   }
 }
 function setPageMode(on){
@@ -767,35 +805,56 @@ function align(R,start){
   return {ops,end:start+bj,matches};
 }
 function findAnchor(R){
-  const K=Math.min(4,R.length); if(K<3) return null;
+  const K=Math.min(4,R.length); if(K<4) return null;      // four words in a row, all fitting there
   let best=null,bs=0;
   const lo=Math.max(0,pos-80), hi=Math.min(W.length-K,pos+800);
   for(let k=lo;k<=hi;k++){
     let s=0; for(let t=0;t<K;t++) if(sim(R[t].n,W[k+t].n)>=thr) s++;
     if(s>bs || (s===bs && best!==null && Math.abs(k-pos)<Math.abs(best-pos))){bs=s;best=k;}
   }
-  return bs>=K-1 ? best : null;
+  return bs>=K ? best : null;
 }
 const toks=t=>t.split(/\s+/).map(raw=>({raw,n:norm(raw)})).filter(x=>x.n);
 
 /* ---------- handling recognised speech ---------- */
+// The live guess marks a few words lightly (tent) and moves the yellow box ahead. Only those few elements
+// are remembered and cleared again: searching the whole page each time was slow on phones.
+let tentEls=[];
 function clearTent(){
-  document.querySelectorAll('.w.tent,.w.tcur,.ow.tent,.ow.tcur').forEach(e=>e.classList.remove('tent','tcur'));
-  document.body.classList.remove('tentative'); tentMark.remove();
+  for(const e of tentEls) e.classList.remove('tent','tcur','tentoff');
+  tentEls=[]; tentMark.remove(); curMark.style.visibility='';
 }
-// While a phrase is still being spoken, the yellow box moves on with the live guess, so it keeps up
-// with the reciter; the settled result then fixes the colours and the position.
-let tentScrollT=0;
+function tentAdd(e,c){ if(e){ e.classList.add(c); tentEls.push(e); } }
+
+/* A phrase being spoken ("utterance"). Fast reciters hardly pause, so waiting for the phrase to be
+   settled made the app lag behind. Instead, words that the live guess has repeated unchanged are taken
+   as said and marked at once; the settled result then only adds the words not yet marked. */
+let utt={done:0, prev:[]};
+function resetUtt(){ utt={done:0, prev:[]}; }
+const STABLE_MIN=2;          // mark settled words in groups of at least this many (better alignment)
+
+let tentScrollT=0, interimPending=null, interimQueued=false;
+// live guesses can arrive faster than a phone can draw: handle only the newest one, once per frame
 function onInterim(t){
+  interimPending=t;
+  if(!interimQueued){ interimQueued=true; requestAnimationFrame(()=>{ interimQueued=false; processInterim(interimPending); }); }
+}
+function processInterim(t){
   clearTent();
   if(!t||pos>=W.length||Date.now()<ignoreUntil) return;
   const R=toks(t); if(!R.length) return;
-  const res=align(R,pos);
+  // the words this guess shares with the previous one, except the word still being spoken, are settled
+  let same=0; while(same<R.length-1 && same<utt.prev.length && R[same].n===utt.prev[same].n) same++;
+  utt.prev=R;
+  if(same-utt.done>=STABLE_MIN){ applyWords(R.slice(utt.done,same)); utt.done=same; }
+  const rest=R.slice(utt.done); if(!rest.length || pos>=W.length) return;
+  const res=align(rest,pos);
   if(!res.matches) return;                     // nothing recognisable yet: leave the box where it is
-  for(const op of res.ops) if(op.t==='ok' && !W[op.e].st){ W[op.e].el.classList.add('tent'); W[op.e].ov&&W[op.e].ov.classList.add('tent'); }
+  for(const op of res.ops) if(op.t==='ok' && !W[op.e].st){ tentAdd(W[op.e].el,'tent'); tentAdd(W[op.e].ov,'tent'); }
   const w=W[Math.min(res.end,W.length-1)];
   if(w && res.end>pos){
-    w.el.classList.add('tcur'); w.ov&&w.ov.classList.add('tcur'); placeMark(tentMark,w.ov); document.body.classList.add('tentative');
+    tentAdd(w.el,'tcur'); tentAdd(w.ov,'tcur'); placeMark(tentMark,w.ov);
+    curMark.style.visibility='hidden'; tentAdd(curEl,'tentoff');
     const el=document.body.classList.contains('pagemode') ? w.ov : w.el, now=Date.now();
     if(el && now-tentScrollT>700){
       const pane=document.body.classList.contains('pagemode')?$('#pageview'):$('#textpane');
@@ -808,16 +867,24 @@ const WRONG=st=>st==='bad'||st==='miss'||st==='fixed';
 // a word recited right after having been wrong is "corrected" (blue), keeping what was heard before
 function markRight(i){ const w=W[i]; if(WRONG(w.st)) setSt(i,'fixed',w.heard); else setSt(i,'ok'); }
 function onFinal(t){
+  interimPending=null;                              // a live guess still waiting for the next frame is out of date now
   clearTent();
-  if(Date.now()<ignoreUntil) return;                // the app's own voice (استمع), not the reciter
-  let R=toks(t); if(!R.length||!W.length) return;
+  const R=toks(t), skip=Math.min(utt.done,R.length); resetUtt();
+  if(Date.now()<ignoreUntil) return;                // the app's own voice (the sheikh, نطق الكلمة), not the reciter
+  applyWords(R.slice(skip));
+}
+// mark recited words against the matn from the current position
+function applyWords(R){
+  if(!R.length||!W.length) return;
+  R=R.slice();
   // self-correction: repeating the word just marked wrong fixes it
   while(R.length && pos>0 && W[pos-1].st==='bad' && sim(R[0].n,W[pos-1].n)>=thr){ markRight(pos-1); R.shift(); }
   if(!R.length){ afterChange(); fixCardUpdate(); return; }
   let res=align(R,pos);
-  if($('#autoJump').checked && R.length>=3 && res.matches<Math.ceil(R.length/3)){
+  // started somewhere else? only when a longer stretch clearly does not fit here and clearly fits there
+  if($('#autoJump').checked && R.length>=4 && res.matches<=Math.floor(R.length/4)){
     const k=findAnchor(R);
-    if(k!==null && k!==pos){ pos=k; res=align(R,k); }
+    if(k!==null && Math.abs(k-pos)>3){ pos=k; res=align(R,k); }
   }
   let newBad=-1;
   for(const op of res.ops){
@@ -1046,7 +1113,7 @@ $('#fixRetry').onclick=()=>{
   pos=W.findIndex(w=>w.verse===v); clearTent(); afterChange(true);
   if(listening){
     // a fresh speech session, so repeating words already said is not taken for an echo of them
-    if(rec && !dict){ newSession(); try{ rec.abort(); }catch(_){} }
+    if(rec && !dict){ newSession(); resetUtt(); try{ rec.abort(); }catch(_){} }
   } else {
     keepSessionOnce=true; $('#mic').click(); keepSessionOnce=false;  // still inside the tap, so the microphone may start
   }
@@ -1061,8 +1128,8 @@ function setMicUI(){ $('#mic').classList.toggle('live',listening); $('#micLabel'
 function startRec(){
   if(!SR){ msg('المتصفح لا يدعم التعرّف على الكلام. استخدم Google Chrome أو Microsoft Edge.'); return; }
   if(location.protocol==='file:') msg('تنبيه: افتح الصفحة عبر http://localhost (شغّل serve.ps1) ليعمل الميكروفون بثبات.');
-  rec=new SR(); rec.lang=$('#lang').value; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
-  rec.onstart=()=>{ newSession(); };
+  rec=new SR(); rec.lang=$('#lang').value; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=5;
+  rec.onstart=()=>{ newSession(); resetUtt(); };
   rec.onresult=handleResults;
   rec.onerror=e=>{
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){ listening=false; setMicUI(); msg('لم يُسمح باستخدام الميكروفون. اسمح به من شريط العنوان ثم أعد المحاولة.'); }
@@ -1124,10 +1191,25 @@ function newWords(t){
   sess.done=sess.done.concat(T);
   return T;
 }
+// The recogniser may offer several guesses for a phrase: use the one that fits the matn best from here.
+function bestGuess(r){
+  if(r.length<2) return r[0].transcript.trim();
+  let best=r[0].transcript.trim(), bs=-Infinity;
+  for(let a=0;a<r.length;a++){
+    const t=r[a].transcript.trim(); let T=toks(t);
+    if(IS_MOBILE && sess.done.length){ const k=repeatedPrefix(T,sess.done); if(k>=0) T=T.slice(k); }
+    T=T.slice(Math.min(utt.done,T.length));
+    if(!T.length){ if(a===0){ best=t; bs=0; } continue; }
+    const res=align(T,Math.min(pos,W.length-1));
+    const score=res.matches*2-(T.length-res.matches) - a*0.25;   // fit first, the recogniser's own order second
+    if(score>bs){ bs=score; best=t; }
+  }
+  return best;
+}
 function handleResults(e){
   let interim='';
   for(let i=e.resultIndex;i<e.results.length;i++){
-    const r=e.results[i], t=r[0].transcript.trim();
+    const r=e.results[i], t=r.isFinal ? bestGuess(r) : r[0].transcript.trim();
     if(r.isFinal){
       if(!IS_MOBILE){ if(i<=sess.idx) continue; sess.idx=i; }
       const W2=newWords(t); if(!W2.length) continue;
@@ -1249,7 +1331,7 @@ $('#resetBtn').onclick=()=>{
   W.forEach((_,i)=>setSt(i,'')); pos=0; hideFix(); afterChange();
   $('#textpane').scrollTop=0;
 };
-$('#hideBtn').onclick=()=>{ document.body.classList.toggle('hide'); $('#hideBtn').classList.toggle('on'); save(); };
+$('#hideBtn').onclick=()=>{ document.body.classList.toggle('hide'); $('#hideBtn').classList.toggle('on'); updateCovers(true); save(); };
 $('#sideBtn').onclick=()=>document.body.classList.toggle('showside');
 $('#thr').oninput=e=>{ thr=+e.target.value; $('#thrV').textContent=thr.toFixed(2); simCache.clear(); save(); };
 $('#fs').oninput=e=>{ document.documentElement.style.setProperty('--fs',e.target.value+'px'); fitFont(); save(); };
@@ -1440,7 +1522,7 @@ function goChapter(k){
   const target = pagemode ? (LINEBOX[c.from]||[])[0] : c.el;
   // an instant jump: a smooth scroll across hundreds of pages is slow and can stop short
   if(target) target.scrollIntoView({block: pagemode ? 'center' : 'start'});
-  if(listening && rec && !dict){ newSession(); try{ rec.abort(); }catch(_){} }   // a fresh speech session from here
+  if(listening && rec && !dict){ newSession(); resetUtt(); try{ rec.abort(); }catch(_){} }   // a fresh speech session from here
   if(sheikhMode==='listen') listenFrom(c.from);
   if(!listening && !sheikhMode) $('#heardbar').textContent='الباب: '+c.title+' — ابدأ التسميع من البيت '+arNum(c.from);
 }
