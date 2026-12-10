@@ -919,12 +919,21 @@ function processInterim(t){
   clearTent();
   if(!t||pos>=W.length||Date.now()<ignoreUntil) return;
   const R=toks(t); if(!R.length) return;
-  // the words this guess shares with the previous one, except the word still being spoken, are settled
-  let same=0; while(same<R.length-1 && same<utt.prev.length && R[same].n===utt.prev[same].n) same++;
-  utt.prev=R;
-  if(same-utt.done>=STABLE_MIN) utt.done+=applyWords(R.slice(utt.done,same),true);
-  const rest=R.slice(utt.done); if(!rest.length || pos>=W.length) return;
-  const res=align(rest,pos);
+  // Everything said so far in this phrase, except the last word (it may still be changing), is aligned
+  // with the matn from where the phrase began, and the recognised words turn green now. Each guess is
+  // judged as a whole, so a guess that shifts or revises earlier words (as on Android) does not hold
+  // anything back; the settled result has the final say.
+  const said=R.slice(0,-1);
+  if(said.length>=STABLE_MIN){
+    const keepPos=pos;
+    if(utt.start!==null) pos=utt.start;
+    applyWords(said,true);
+    if(pos<keepPos) pos=keepPos;                    // the yellow box never moves back during a phrase
+  }
+  if(pos>=W.length) return;
+  // the whole guess, the last word included: light green and the yellow box ahead
+  const base=utt.start!==null ? utt.start : pos;
+  const res=align(R,base);
   if(!res.matches) return;                     // nothing recognisable yet: leave the box where it is
   for(const op of res.ops) if(op.t==='ok' && !W[op.e].st){ tentAdd(W[op.e].el,'tent'); tentAdd(W[op.e].ov,'tent'); }
   const w=W[Math.min(res.end,W.length-1)];
