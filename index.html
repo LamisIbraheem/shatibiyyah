@@ -829,8 +829,10 @@ function tentAdd(e,c){ if(e){ e.classList.add(c); tentEls.push(e); } }
 /* A phrase being spoken ("utterance"). Fast reciters hardly pause, so waiting for the phrase to be
    settled made the app lag behind. Instead, words that the live guess has repeated unchanged are taken
    as said and marked at once; the settled result then only adds the words not yet marked. */
-let utt={done:0, prev:[]};
-function resetUtt(){ utt={done:0, prev:[]}; }
+// start: position where this phrase's live marking began; before: each word's state before the live
+// marking touched it, so the settled result can undo it and mark the phrase again (it is more reliable)
+let utt={done:0, prev:[], start:null, before:new Map(), card:-1};
+function resetUtt(){ utt={done:0, prev:[], start:null, before:new Map(), card:-1}; }
 const STABLE_MIN=2;          // mark settled words in groups of at least this many (better alignment)
 
 let tentScrollT=0, interimPending=null, interimQueued=false;
@@ -846,7 +848,7 @@ function processInterim(t){
   // the words this guess shares with the previous one, except the word still being spoken, are settled
   let same=0; while(same<R.length-1 && same<utt.prev.length && R[same].n===utt.prev[same].n) same++;
   utt.prev=R;
-  if(same-utt.done>=STABLE_MIN){ applyWords(R.slice(utt.done,same)); utt.done=same; }
+  if(same-utt.done>=STABLE_MIN) utt.done+=applyWords(R.slice(utt.done,same),true);
   const rest=R.slice(utt.done); if(!rest.length || pos>=W.length) return;
   const res=align(rest,pos);
   if(!res.matches) return;                     // nothing recognisable yet: leave the box where it is
@@ -869,25 +871,49 @@ function markRight(i){ const w=W[i]; if(WRONG(w.st)) setSt(i,'fixed',w.heard); e
 function onFinal(t){
   interimPending=null;                              // a live guess still waiting for the next frame is out of date now
   clearTent();
-  const R=toks(t), skip=Math.min(utt.done,R.length); resetUtt();
+  const R=toks(t), u=utt; resetUtt();
   if(Date.now()<ignoreUntil) return;                // the app's own voice (the sheikh, نطق الكلمة), not the reciter
-  applyWords(R.slice(skip));
+  if(u.start!==null){
+    // the live guesses already marked part of this phrase: undo that and mark the whole settled phrase
+    // from the same place, so a word the live guess misheard is judged by the settled result
+    for(const [i,b] of u.before){ setSt(i,b.st,b.heard); if(b.st!=='bad'&&b.st!=='miss') sessMist.delete(i); }
+    pos=u.start;
+    applyWords(R);
+    if(u.card>=0 && fixIdx===u.card && !isMistake(u.card)) hideFix();   // its card was for a word now judged right
+    return;
+  }
+  applyWords(R);
 }
-// mark recited words against the matn from the current position
-function applyWords(R){
-  if(!R.length||!W.length) return;
+// mark recited words against the matn from the current position (live: from a live guess, may be undone)
+// Returns how many of the words in R were used (a live guess may use only its clean beginning).
+function applyWords(R,live=false){
+  if(!R.length||!W.length||pos>=W.length) return 0;
   R=R.slice();
-  // self-correction: repeating the word just marked wrong fixes it
-  while(R.length && pos>0 && W[pos-1].st==='bad' && sim(R[0].n,W[pos-1].n)>=thr){ markRight(pos-1); R.shift(); }
-  if(!R.length){ afterChange(); fixCardUpdate(); return; }
-  let res=align(R,pos);
+  const keep=i=>{ if(live && !utt.before.has(i)) utt.before.set(i,{st:W[i].st,heard:W[i].heard}); };
+  let res;
+  if(live){
+    // a live guess only ever turns words green: its words up to the first doubtful one are marked,
+    // the doubtful one and the rest wait for the settled result
+    let j=R.length; res=align(R,pos);
+    while(j>0 && res.ops.some(op=>op.t!=='ok')){ j--; if(j) res=align(R.slice(0,j),pos); }
+    if(!j) return 0;
+    R=R.slice(0,j);
+    if(utt.start===null) utt.start=pos;
+  } else {
+    // self-correction: repeating the word just marked wrong fixes it
+    while(R.length && pos>0 && W[pos-1].st==='bad' && sim(R[0].n,W[pos-1].n)>=thr){ markRight(pos-1); R.shift(); }
+    if(!R.length){ afterChange(); fixCardUpdate(); return 0; }
+    res=align(R,pos);
+  }
+  const used=R.length;
   // started somewhere else? only when a longer stretch clearly does not fit here and clearly fits there
-  if($('#autoJump').checked && R.length>=4 && res.matches<=Math.floor(R.length/4)){
+  if(!live && $('#autoJump').checked && R.length>=4 && res.matches<=Math.floor(R.length/4)){
     const k=findAnchor(R);
     if(k!==null && Math.abs(k-pos)>3){ pos=k; res=align(R,k); }
   }
   let newBad=-1;
   for(const op of res.ops){
+    keep(op.e);
     if(op.t==='ok') markRight(op.e);
     else if(op.t==='bad'){ setSt(op.e,'bad',op.r); newBad=op.e; sessMist.add(op.e); }
     else if(op.t==='miss'){ setSt(op.e,'miss'); if(newBad<0) newBad=op.e; sessMist.add(op.e); }
@@ -895,6 +921,7 @@ function applyWords(R){
   pos=res.end;
   afterChange();
   if(newBad>=0 && $('#livePop').checked){ reviewList=null; showFix(newBad); } else fixCardUpdate();
+  return used;
 }
 function afterChange(scroll=true){ showCur(scroll); updateStats(); save(); }
 
