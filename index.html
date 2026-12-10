@@ -481,7 +481,7 @@ function norm(s){
 // Letters speech recognition often confuses in recited Arabic: swapping one for another of the same
 // group costs a third of a full mistake.
 const CONFUSE={}; for(const g of ['ضظد','ذزظ','سصث','تط','قك','حه','عا','غخ']) for(const x of g) for(const y of g) if(x!==y) (CONFUSE[x]=CONFUSE[x]||new Set()).add(y);
-// In a very short word (3 letters or fewer, not counting a leading و / ف) one changed letter changes the word too much to forgive: there a
+// In a short word (4 letters or fewer) one changed letter changes the word too much to forgive: there a
 // swap within a group is a full mistake (وغير for وخير).
 let confCost=0.35;
 const subCost=(x,y)=>x===y?0:(CONFUSE[x]&&CONFUSE[x].has(y)?confCost:1);
@@ -512,20 +512,16 @@ function lev(a,b){
 }
 // "ال" that speech recognition added or left out (الرحمن for رحمانا)
 const trimAl=s=>s.length>3&&s.startsWith('ال')?s.slice(2):s;
-const ratio=(a,b)=>{const L=Math.max(a.length,b.length); if(!L) return 1; confCost=Math.max(trimConj(a).length,trimConj(b).length)<=3?1:0.35; const d=lev(a,b); confCost=0.35; return 1-d/L;};
+const ratio=(a,b)=>{const L=Math.max(a.length,b.length); if(!L) return 1; confCost=L<=4?1:0.35; const d=lev(a,b); confCost=0.35; return 1-d/L;};
 const trimTail=s=>s.length>2?s.replace(/[اوي]$/,''):s;   // ألف الإطلاق، صلة الميم…
 // a leading و / ف (and) that the recogniser dropped or added
 const trimConj=s=>s.length>2&&(s[0]==='و'||s[0]==='ف')?s.slice(1):s;
-const HA=new Set(); for(const p of ['','و','ف']) for(const [x,y] of [['ها','هذا'],['ها','هاذا']]){ HA.add(p+x+'|'+p+y); HA.add(p+y+'|'+p+x); }
 const simCache=new Map();
 function sim(a,b){
   if(a===b) return 1;
   const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
   s=Math.max(ratio(a,b), ratio(trimTail(a),trimTail(b))*0.97);
-  if(s<thr) s=Math.max(s,daggerSim(a,b));
-  // «هَا» (the letter هاء, as the matn names it) is written «هذا» by speech recognition
-  if(s<thr && HA.has(a+'|'+b)) s=0.85;
-  if(s<0.9){
+  if(s<thr) s=Math.max(s,daggerSim(a,b));  if(s<0.9){
     const ca=trimConj(a), cb=trimConj(b);
     if(ca!==a||cb!==b) s=Math.max(s, ratio(ca,b)*0.8, ratio(a,cb)*0.8, ratio(trimTail(ca),trimTail(cb))*0.78);   // just under the default threshold: a dropped و is a real mistake, but it lines up as one wrong word
   }
@@ -1325,9 +1321,20 @@ function startRec(){
   listening=true; setMicUI(); msg(''); keepAwake(); sessionStart();
   try{ rec.start(); }catch(_){}
 }
+/* After «إيقاف» the browser still sends the last phrase (on phones often a second or more later).
+   The review waits for it: it opens when recognition has ended, or after 2.5 s at most. */
+let pendingReview=null;
 function stopRec(review=true){
-  listening=false; if(rec) try{ rec.stop(); }catch(_){} clearTent(); setMicUI(); releaseWake(); lastStop=pos;
-  if(review && $('#reviewStop').checked) reviewAfterStop();
+  listening=false; clearTent(); setMicUI(); releaseWake();
+  dlog({ev:'stop', review, reviewStop:$('#reviewStop').checked, mistakes:[...sessMist].filter(isMistake).length});
+  if(review && $('#reviewStop').checked){
+    clearTimeout(pendingReview);
+    const go=()=>{ if(pendingReview===null) return; clearTimeout(pendingReview); pendingReview=null; if(listening) return;
+      lastStop=pos; const n=[...sessMist].filter(isMistake).length; dlog({ev:'review', mistakes:n}); reviewAfterStop(); };
+    pendingReview=setTimeout(go,2500);
+    if(rec) rec.onend=()=>{ setMicUI(); go(); };
+  } else lastStop=pos;
+  if(rec) try{ rec.stop(); }catch(_){}
 }
 // a new recitation: forget the last session's mistakes and anything the sheikh is playing
 let keepSessionOnce=false;   // set by "repeat the verse" in a review: the review's mistakes carry on
@@ -1646,7 +1653,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-10 · 13';
+const APP_VERSION='2026-12-10 · 14';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
