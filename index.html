@@ -782,7 +782,9 @@ function setPageMode(on){
 }
 
 /* ---------- alignment ---------- */
-const DEL=1.0, INS=0.7, SUB=1.15;
+// costs: skipping a written word (DEL) and ignoring a recited word (INS) weigh the same, so wrong words at
+// the end of a phrase are marked rather than ignored; a mismatch costs less the closer the two words are
+const DEL=1.0, INS=1.1, SUB=1.3;   // INS a little above DEL: "skipped one, said the next" beats "said an extra word"
 function align(R,start){
   const m=R.length, end=Math.min(W.length,start+m+6), n=end-start;
   const D=[],B=[];
@@ -791,7 +793,7 @@ function align(R,start){
   for(let i=1;i<=m;i++){ D[i][0]=i*INS; B[i][0]=3;
     for(let j=1;j<=n;j++){
       const s=sim(R[i-1].n,W[start+j-1].n);
-      const d=D[i-1][j-1]+(s>=thr?(1-s)*0.5:SUB), del=D[i][j-1]+DEL, ins=D[i-1][j]+INS;
+      const d=D[i-1][j-1]+(s>=thr?(1-s)*0.5:SUB-0.6*s), del=D[i][j-1]+DEL, ins=D[i-1][j]+INS;
       if(d<=del&&d<=ins){D[i][j]=d;B[i][j]=1;} else if(del<=ins){D[i][j]=del;B[i][j]=2;} else {D[i][j]=ins;B[i][j]=3;}
       // one spoken word = two written words (e.g. a word split across the hemistichs: الْ | قِتَالُ)
       if(j>=2){ const s2=sim(R[i-1].n,W[start+j-2].n+W[start+j-1].n);
@@ -801,7 +803,7 @@ function align(R,start){
         if(s3>=thr){ const c=D[i-2][j-1]+(1-s3)*0.5+0.05; if(c<D[i][j]){D[i][j]=c;B[i][j]=5;} } }
     }
   }
-  let bj=0; for(let j=1;j<=n;j++) if(D[m][j]<D[m][bj]) bj=j;
+  let bj=0; for(let j=1;j<=n;j++) if(D[m][j]<=D[m][bj]+1e-9) bj=j;   // on a tie, the reading that gets further
   const ops=[]; let i=m,j=bj,matches=0;
   while(i>0||j>0){
     const b=B[i][j];
@@ -920,9 +922,16 @@ function locate(R){
   }
   return best;
 }
-function relocate(R){
-  const k=locate(R); if(k===null) return;
-  if(sessFresh || ($('#autoJump').checked && Math.abs(k-pos)>6)){ pos=k; clearTent(); }
+// Move to where the reciter is. On a fresh start they simply chose where to begin. In the middle of a
+// recitation, words jumped over going on are words they skipped: they are marked as missed (orange).
+// Returns false when a live guess should not decide this (the settled result will).
+function relocate(R,live){
+  const k=locate(R); if(k===null) return true;
+  if(sessFresh){ pos=k; clearTent(); return true; }
+  if(!$('#autoJump').checked || Math.abs(k-pos)<=6) return true;
+  if(live) return false;
+  if(k>pos) for(let i=pos;i<k;i++) if(!W[i].st){ setSt(i,'miss'); sessMist.add(i); }
+  pos=k; clearTent(); return true;
 }
 // mark recited words against the matn from the current position (live: from a live guess, may be undone)
 // Returns how many of the words in R were used (a live guess may use only its clean beginning).
@@ -930,7 +939,7 @@ function applyWords(R,live=false){
   if(!R.length||!W.length||pos>=W.length) return 0;
   R=R.slice();
   const keep=i=>{ if(live && !utt.before.has(i)) utt.before.set(i,{st:W[i].st,heard:W[i].heard}); };
-  if(!live || utt.start===null) relocate(R);
+  if((!live || utt.start===null) && !relocate(R,live)) return 0;
   let res;
   if(live){
     // a live guess only ever turns words green: its words up to the first doubtful one are marked,
