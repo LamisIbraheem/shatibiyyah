@@ -742,11 +742,20 @@ function pieceCount(word){
   }
   return Math.max(1,n);
 }
-function wordBoxesFromInk(toks,comps,withNumber,vn){
+function wordBoxesFromInk(toks,comps,withNumber,vn,x1){
   // the ink pieces, right to left; a small piece lying inside a bigger one (a mark within a letter) joins it
   let P=comps.split(',').filter(Boolean).map(s=>{ const [l,r]=s.split('-').map(Number); return {l,r}; });
   P=P.filter((p,k)=>!P.some((o,j)=>j!==k && o.r-o.l>p.r-p.l && p.l>=o.l-1 && p.r<=o.r+1));
   P.sort((a,b)=>b.r-a.r);
+  // The verse number sits at the right end of the first half. Its area is about as wide as the number;
+  // pieces lying in it are the number's and are set aside. On some pages its digits leave no ink on the
+  // writing line at all, and then every piece belongs to the words.
+  if(withNumber){
+    const edge=x1!==undefined ? x1 : Math.max(...P.map(p=>p.r));
+    const zone=14*String(vn).length+24;
+    P=P.filter(p=>p.l < edge-zone);
+    withNumber=false;
+  }
   const items=toks.map(t=>({t, w:tokWidth(t.raw), p:pieceCount(t.raw)}));
   if(withNumber) items.unshift({t:null, w:tokWidth(arNum(vn)+'-')*0.9, p:String(vn).length+1});
   const N=items.length, K=P.length;
@@ -800,7 +809,7 @@ function buildPages(){
       const line=document.createElement('div'); line.className='oline';
       Object.assign(line.style,{left:pct(x0-pad,pg.w),width:pct(x1-x0+2*pad,pg.w),top:pct(y0-pad,pg.h),height:pct(y1-y0+2*pad,pg.h)});
       div.appendChild(line); (LINEBOX[vn]=LINEBOX[vn]||[]).push(line);
-      const boxes=(comps && wordBoxesFromInk(toks,String(comps),part===0,vn)) || wordBoxes(toks,x0,x1,gaps?String(gaps).split(',').filter(Boolean):[],part===0,vn);
+      const boxes=(comps && wordBoxesFromInk(toks,String(comps),part===0,vn,x1)) || wordBoxes(toks,x0,x1,gaps?String(gaps).split(',').filter(Boolean):[],part===0,vn);
       const ws=[];
       for(const b of boxes){
         if(b.t.i<0) continue;
@@ -1628,7 +1637,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-10 · 8';
+const APP_VERSION='2026-12-10 · 9';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
