@@ -482,7 +482,10 @@ function norm(s){
 // group costs a third of a full mistake.
 const CONFUSE={}; for(const g of ['ضظد','ذزظ','سصث','تط','قك','حه','عا','غخ']) for(const x of g) for(const y of g) if(x!==y) (CONFUSE[x]=CONFUSE[x]||new Set()).add(y);
 const subCost=(x,y)=>x===y?0:(CONFUSE[x]&&CONFUSE[x].has(y)?0.35:1);
-const gapCost=()=>1;
+// A letter missing or added: the weak letters (ا و ي ى ه ء ة), which recognition often drops, cost one;
+// any other letter costs more, so that dropping a consonant from a long word (وترداه for وترداده) is a mistake.
+const WEAK=new Set('اويىهءةئؤأإآ');
+const gapCost=ch=>WEAK.has(ch)?1:1.35;
 /* Words that ordinary spelling writes without their long ا (a small dagger alif instead): speech
    recognition writes them that way (رحمن، هذا، لكن) while the matn may spell the ا out (رحمانا، هاذا).
    Only for these is a missing ا forgiven. A general rule would also forgive the pairs the Shatibiyyah
@@ -1637,7 +1640,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-10 · 10';
+const APP_VERSION='2026-12-10 · 11';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
