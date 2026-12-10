@@ -477,15 +477,30 @@ function norm(s){
 // group costs a third of a full mistake.
 const CONFUSE={}; for(const g of ['ضظد','ذزظ','سصث','تط','قك','حه','عا','غخ']) for(const x of g) for(const y of g) if(x!==y) (CONFUSE[x]=CONFUSE[x]||new Set()).add(y);
 const subCost=(x,y)=>x===y?0:(CONFUSE[x]&&CONFUSE[x].has(y)?0.35:1);
+const gapCost=()=>1;
+/* Words that ordinary spelling writes without their long ا (a small dagger alif instead): speech
+   recognition writes them that way (رحمن، هذا، لكن) while the matn may spell the ا out (رحمانا، هاذا).
+   Only for these is a missing ا forgiven. A general rule would also forgive the pairs the Shatibiyyah
+   itself teaches as different readings (أسارى / أسرى، ساحر / سحر، الكافر / الكفار، قال / قل). */
+const DAGGER=new Set(['رحمن','الرحمن','هذا','هذه','هذان','هذين','هولا','ذلك','ذلكم','لكن','لكنه','لكنهم','لكنا','اله','الهكم','الهنا','اولييك','اوليك','هكذا','طه','يس']);
+const noAlif=s=>s.replace(/ا/g,'');
+function daggerSim(a,b){
+  const ka=trimAl(trimConj(a)), kb=trimAl(trimConj(b));
+  if(!DAGGER.has(a)&&!DAGGER.has(b)&&!DAGGER.has(ka)&&!DAGGER.has(kb)) return 0;
+  return Math.max(ratio(noAlif(a),noAlif(b)), ratio(noAlif(trimTail(a)),noAlif(trimTail(b))),
+                  ratio(noAlif(trimAl(a)),noAlif(trimAl(b))))*0.97;
+}
 function lev(a,b){
-  const m=a.length,n=b.length; if(!m) return n; if(!n) return m;
+  const m=a.length,n=b.length; if(!m||!n){ let s=0; for(const ch of (m?a:b)) s+=gapCost(ch); return s; }
   let p=new Array(n+1), c=new Array(n+1);
-  for(let j=0;j<=n;j++) p[j]=j;
-  for(let i=1;i<=m;i++){ c[0]=i;
-    for(let j=1;j<=n;j++) c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+subCost(a[i-1],b[j-1]));
+  p[0]=0; for(let j=1;j<=n;j++) p[j]=p[j-1]+gapCost(b[j-1]);
+  for(let i=1;i<=m;i++){ c[0]=p[0]+gapCost(a[i-1]);
+    for(let j=1;j<=n;j++) c[j]=Math.min(p[j]+gapCost(a[i-1]),c[j-1]+gapCost(b[j-1]),p[j-1]+subCost(a[i-1],b[j-1]));
     [p,c]=[c,p]; }
   return p[n];
 }
+// "ال" that speech recognition added or left out (الرحمن for رحمانا)
+const trimAl=s=>s.length>3&&s.startsWith('ال')?s.slice(2):s;
 const ratio=(a,b)=>{const L=Math.max(a.length,b.length);return L?1-lev(a,b)/L:1;};
 const trimTail=s=>s.length>2?s.replace(/[اوي]$/,''):s;   // ألف الإطلاق، صلة الميم…
 // a leading و / ف (and) that the recogniser dropped or added
@@ -495,6 +510,7 @@ function sim(a,b){
   if(a===b) return 1;
   const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
   s=Math.max(ratio(a,b), ratio(trimTail(a),trimTail(b))*0.97);
+  if(s<thr) s=Math.max(s,daggerSim(a,b));
   if(s<0.9){
     const ca=trimConj(a), cb=trimConj(b);
     if(ca!==a||cb!==b) s=Math.max(s, ratio(ca,b)*0.8, ratio(a,cb)*0.8, ratio(trimTail(ca),trimTail(cb))*0.78);   // just under the default threshold: a dropped و is a real mistake, but it lines up as one wrong word
@@ -884,12 +900,37 @@ function onFinal(t){
   }
   applyWords(R);
 }
+/* Where is the reciter? After stopping and starting again (from the next verse, or anywhere near), after
+   skipping a stretch, or going back to repeat a verse, the words may not fit where the app expected them.
+   Then look nearby for the closest place where the first three words all fit, and continue from there.
+   (Small gaps of a few words are left to the alignment, which marks them as missed.) */
+let sessFresh=true;          // a new recitation has just started: the reciter may begin anywhere near
+let lastStop=null;           // where the last recitation stopped (the review afterwards moves the yellow box)
+const fitsAt=(R,k,K)=>{ let n=0; for(let t=0;t<K;t++) if(W[k+t] && sim(R[t].n,W[k+t].n)>=thr) n++; return n; };
+function locate(R){
+  const K=Math.min(3,R.length); if(K<3) return null;
+  if(fitsAt(R,pos,K)===K) return null;                       // they are where we expected
+  // look near the yellow box, and on a new start also near where the last recitation stopped
+  const centers=[pos]; if(sessFresh && lastStop!==null && Math.abs(lastStop-pos)>20) centers.push(lastStop);
+  let best=null, bd=Infinity;
+  for(const c of centers) for(let k=Math.max(0,c-50); k<=Math.min(W.length-K,c+160); k++){
+    if(k===pos || fitsAt(R,k,K)<K) continue;
+    const d=Math.abs(k-c)+(k<c?25:0);                         // the nearest place, going on rather than back
+    if(d<bd){ bd=d; best=k; }
+  }
+  return best;
+}
+function relocate(R){
+  const k=locate(R); if(k===null) return;
+  if(sessFresh || ($('#autoJump').checked && Math.abs(k-pos)>6)){ pos=k; clearTent(); }
+}
 // mark recited words against the matn from the current position (live: from a live guess, may be undone)
 // Returns how many of the words in R were used (a live guess may use only its clean beginning).
 function applyWords(R,live=false){
   if(!R.length||!W.length||pos>=W.length) return 0;
   R=R.slice();
   const keep=i=>{ if(live && !utt.before.has(i)) utt.before.set(i,{st:W[i].st,heard:W[i].heard}); };
+  if(!live || utt.start===null) relocate(R);
   let res;
   if(live){
     // a live guess only ever turns words green: its words up to the first doubtful one are marked,
@@ -906,6 +947,7 @@ function applyWords(R,live=false){
     res=align(R,pos);
   }
   const used=R.length;
+  sessFresh=false;
   // started somewhere else? only when a longer stretch clearly does not fit here and clearly fits there
   if(!live && $('#autoJump').checked && R.length>=4 && res.matches<=Math.floor(R.length/4)){
     const k=findAnchor(R);
@@ -1175,12 +1217,12 @@ function startRec(){
   try{ rec.start(); }catch(_){}
 }
 function stopRec(review=true){
-  listening=false; if(rec) try{ rec.stop(); }catch(_){} clearTent(); setMicUI(); releaseWake();
+  listening=false; if(rec) try{ rec.stop(); }catch(_){} clearTent(); setMicUI(); releaseWake(); lastStop=pos;
   if(review && $('#reviewStop').checked) reviewAfterStop();
 }
 // a new recitation: forget the last session's mistakes and anything the sheikh is playing
 let keepSessionOnce=false;   // set by "repeat the verse" in a review: the review's mistakes carry on
-function sessionStart(){ if(keepSessionOnce){ keepSessionOnce=false; } else { sessMist=new Set(); reviewList=null; } if(sheikhMode) stopSheikh(); }
+function sessionStart(){ sessFresh=true; if(keepSessionOnce){ keepSessionOnce=false; } else { sessMist=new Set(); reviewList=null; } if(sheikhMode) stopSheikh(); }
 
 /* Results. Desktop Chrome sends each settled phrase once. Chrome on Android (and Safari on
    iPhone) often send phrases that repeat what was already said in this session, or the same
@@ -1272,7 +1314,7 @@ if(IN_ARTIFACT){
       listening = state!=='idle'; setMicUI();
       if(state==='listening') keepAwake(); else if(state==='idle') releaseWake();
       if(state==='idle'){ clearTent(); if(reason&&!['stopped','viewer_stopped','hidden'].includes(reason)) msg('توقّف الاستماع: '+reason);
-        else if((reason==='stopped'||reason==='viewer_stopped') && $('#reviewStop').checked && !dictNoReview) reviewAfterStop();
+        else { lastStop=pos; if((reason==='stopped'||reason==='viewer_stopped') && $('#reviewStop').checked && !dictNoReview) reviewAfterStop(); }
         dictNoReview=false; }
     });
   }).catch(()=>{}); },0);
