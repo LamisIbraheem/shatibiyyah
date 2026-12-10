@@ -745,17 +745,21 @@ function wordBoxesFromInk(toks,comps,withNumber,vn){
   const items=toks.map(t=>({t, w:tokWidth(t.raw), p:pieceCount(t.raw)}));
   if(withNumber) items.unshift({t:null, w:tokWidth(arNum(vn)+'-')*0.9, p:String(vn).length+1});
   const N=items.length, K=P.length;
-  if(K<N) return null;
+  if(K<N-(withNumber?1:0)) return null;
   const span=Math.max(...P.map(p=>p.r))-Math.min(...P.map(p=>p.l));
-  const scale=span/items.reduce((a,b)=>a+b.w,0);
+  const scale=span/items.reduce((a,b)=>a+(b.t?b.w:0),0);
   // D[i][k]: best cost giving the first k pieces to the first i items
   const INF=1e9, D=Array.from({length:N+1},()=>new Float64Array(K+1).fill(INF)), B=Array.from({length:N+1},()=>new Int32Array(K+1));
   D[0][0]=0;
+  // the verse number's small digits often lie above the writing line and leave no piece there:
+  // it may then take no piece at all, and the first word starts at the first piece
+  if(withNumber){ D[1][0]=0.4; B[1][0]=1; }
   for(let i=1;i<=N;i++){
     const it=items[i-1], exp=Math.max(8,it.w*scale);
-    for(let k=i;k<=K-(N-i);k++){
+    const first = withNumber && i>1 ? i-1 : i;              // fewest pieces the items so far can have used
+    for(let k=first;k<=K-(N-i);k++){
       let lo=Infinity, hi=-Infinity;
-      for(let s=k;s>=i;s--){                                  // pieces s..k (1-based) for item i
+      for(let s=k;s>=first;s--){                              // pieces s..k (1-based) for item i
         lo=Math.min(lo,P[s-1].l); hi=Math.max(hi,P[s-1].r);
         if(D[i-1][s-1]>=INF) continue;
         const cnt=k-s+1, width=hi-lo;
