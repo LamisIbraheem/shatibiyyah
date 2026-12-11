@@ -475,6 +475,7 @@ const MARKS = /[ؐ-ًؚ-ٰٟۖ-ۭ࣓-ࣿـ]/g;
 function norm(s){
   return s.normalize('NFKC').replace(MARKS,'')
     .replace(/[إأآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
+    .replace(/اءي?$|ائي?$/,'ا')            // «الهاءِ» is also written «الهائي»
     .replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/ء/g,'')
     .replace(/[^ء-ي]/g,'');
 }
@@ -488,7 +489,8 @@ const subCost=(x,y)=>x===y?0:(CONFUSE[x]&&CONFUSE[x].has(y)?confCost:1);
 // A letter missing or added: the weak letters (ا و ي ى ه ء ة), which recognition often drops, cost one;
 // any other letter costs more, so that dropping a consonant from a long word (وترداه for وترداده) is a mistake.
 const WEAK=new Set('اويىهءةئؤأإآ');
-const gapCost=ch=>WEAK.has(ch)?1:1.35;
+// و / ي as long vowels are the letters recognition drops most (بسكن for بسكون): they cost less.
+const gapCost=ch=>(ch==='و'||ch==='ي')?0.75:WEAK.has(ch)?1:1.35;
 /* Words that ordinary spelling writes without their long ا (a small dagger alif instead): speech
    recognition writes them that way (رحمن، هذا، لكن) while the matn may spell the ا out (رحمانا، هاذا).
    Only for these is a missing ا forgiven. A general rule would also forgive the pairs the Shatibiyyah
@@ -521,7 +523,9 @@ function sim(a,b){
   if(a===b) return 1;
   const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
   s=Math.max(ratio(a,b), ratio(trimTail(a),trimTail(b))*0.97);
-  if(s<thr) s=Math.max(s,daggerSim(a,b));  if(s<0.9){
+  if(s<thr) s=Math.max(s,daggerSim(a,b));
+  // the ا of «ال» is silent after a word (وَفِي الْكُلِّ is said فِلْكُلِّ): «لكل» for «الكل»
+  if(s<thr && ((b.startsWith('ال') && a===b.slice(1)) || (a.startsWith('ال') && b===a.slice(1)))) s=0.95;  if(s<0.9){
     const ca=trimConj(a), cb=trimConj(b);
     if(ca!==a||cb!==b) s=Math.max(s, ratio(ca,b)*0.8, ratio(a,cb)*0.8, ratio(trimTail(ca),trimTail(cb))*0.78);   // just under the default threshold: a dropped و is a real mistake, but it lines up as one wrong word
   }
@@ -1653,7 +1657,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-10 · 14';
+const APP_VERSION='2026-12-10 · 15';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
