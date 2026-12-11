@@ -32,6 +32,7 @@
   .btn:hover{border-color:var(--accent)}
   .btn.on{background:var(--accent-2);border-color:var(--accent);color:var(--accent)}
   .btn.ok{background:#e6f4ea;border-color:#2e7d32;color:#1b5e20}
+  .stbox{border:1px solid var(--line,#ddd);border-radius:10px;padding:8px 10px;margin:8px 0}.stbox .sthint{font-size:.85em;opacity:.75;margin:4px 0}.stbox input[type=number]{width:5em}#stInfo{font-size:.9em;margin:4px 0}
   #mic{background:var(--accent);color:#fff;border:none;font-weight:600;padding:8px 18px;border-radius:999px;display:flex;align-items:center;gap:8px}
   #mic.live{background:var(--bad)}
   #mic .dot{width:10px;height:10px;border-radius:50%;background:#fff}
@@ -354,6 +355,15 @@
       <div class="row"><label><input type="checkbox" id="autoJump" checked> القفز تلقائيًا إذا بدأتَ من موضع آخر</label></div>
       <div class="row"><label><input type="checkbox" id="livePop" checked> أظهر التصحيح فور الخطأ أثناء التسميع</label></div>
       <div class="row"><label><input type="checkbox" id="reviewStop" checked> راجع الأخطاء عند إيقاف التسميع</label></div>
+      <div id="stBox" class="stbox needs-audio">
+        <b>فحص تلقائي بصوت الشيخ</b>
+        <p class="sthint">يمرّر تلاوة الشيخ على التعرّف على الكلام ويحصي الكلمات الصحيحة التي يحكم عليها التطبيق بالخطأ. على الحاسوب في Chrome، ويستغرق المتن كله نحو ثلاث ساعات ونصف؛ يمكن إيقافه ومتابعته لاحقًا.</p>
+        <div class="row">من البيت <input type="number" id="stFrom" min="1" max="1173" value="1"> إلى <input type="number" id="stTo" min="1" max="1173" value="1173"></div>
+        <div class="row"><label><input type="checkbox" id="stHear"> أسمِعني التلاوة أثناء الفحص</label></div>
+        <div class="row"><button class="btn on" id="stBtn">ابدأ الفحص</button><button class="btn" id="stReset">بدء من جديد</button></div>
+        <div id="stInfo"></div>
+        <div class="row"><button class="btn" id="stCopy" hidden>نسخ تقرير الفحص</button><button class="btn" id="stSave" hidden>حفظ التقرير ملفًا</button></div>
+      </div>
       <div class="row" id="acceptRow"><label>كلمات اعتمدتَها بـ«قلتُها صحيحة»: <b id="acceptN">٠</b></label><button class="btn" id="acceptClear">مسحها</button></div>
       <div class="legend"><span class="s-ok">صحيح</span><span class="s-bad">خطأ</span><span class="s-miss">سقط</span><span class="s-fix">صُحِّح</span></div>
     </div>
@@ -1321,6 +1331,100 @@ $('#fixRetry').onclick=()=>{
   if(!dict) $('#heardbar').textContent='اقرأ البيت '+arNum(v)+' من أوله…';
 };
 
+/* ---------- self-test: the sheikh's recitation through the same speech recognition ----------
+   Each verse of the recording is fed straight into the browser's speech recognition (no microphone),
+   and what it hears is checked against the matn exactly as a recitation is. The sheikh recites
+   correctly, so every word that comes out wrong or missing is one the device mishears: the report
+   lists them all. Progress is kept, so a stopped test resumes where it stopped. */
+const ST_KEY='shatibiyyah.selftest';
+let stRun=null;
+function stLoad(){ try{ return JSON.parse(localStorage.getItem(ST_KEY))||null; }catch(_){ return null; } }
+function stSave(d){ try{ localStorage.setItem(ST_KEY,JSON.stringify(d)); }catch(_){} }
+function stShow(d,now){
+  const info=$('#stInfo'); if(!d){ info.textContent=''; $('#stCopy').hidden=$('#stSave').hidden=true; return; }
+  const words=d.words||0, bad=d.found.reduce((a,f)=>a+f.bad.length,0);
+  info.textContent=(now?'يُفحص البيت '+arNum(now)+' — ':'')+'فُحص '+arNum(d.tested)+' بيتًا ('+arNum(words)+' كلمة)، '
+    +'كلمات قُرئت صحيحة وحُكم عليها بالخطأ: '+arNum(bad)
+    +(d.next<=d.to&&!now?' — توقّف عند البيت '+arNum(d.next):'')+(d.next>d.to?' — اكتمل الفحص':'');
+  $('#stCopy').hidden=$('#stSave').hidden=!d.tested;
+}
+function stReport(d){
+  const head={selftest:true, version:APP_VERSION, lang:d.lang, threshold:thr, from:d.from, to:d.to, next:d.next, tested:d.tested, words:d.words,
+    falseWrong:d.found.reduce((a,f)=>a+f.bad.length,0), browser:navigator.userAgent};
+  return [JSON.stringify(head), ...d.found.map(f=>JSON.stringify(f)), ...(d.fail&&d.fail.length?[JSON.stringify({noSpeech:d.fail})]:[])].join('\n');
+}
+const stWait=(el,ev,ms=15000)=>new Promise((res,rej)=>{ const t=setTimeout(()=>{ el.removeEventListener(ev,f); rej(new Error('timeout '+ev)); },ms); const f=()=>{ clearTimeout(t); el.removeEventListener(ev,f); res(); }; el.addEventListener(ev,f); });
+async function selfTest(){
+  if(stRun){ stRun.stop=true; return; }
+  if(!SR){ msg('هذا المتصفح لا يدعم التعرّف على الكلام.'); return; }
+  if(!RECIT){ msg('تسجيل الشيخ غير متاح.'); return; }
+  if(listening) stopRec(false);
+  if(sheikhMode) stopSheikh();
+  let from=Math.max(1,Math.min(VERSES.length,+$('#stFrom').value||1)), to=Math.max(from,Math.min(VERSES.length,+$('#stTo').value||VERSES.length));
+  let d=stLoad();
+  // carry on a stopped test over the same verses; otherwise start afresh
+  if(!(d && d.from===from && d.to===to && d.next<=to && d.lang===$('#lang').value)) d={from,to,next:from,tested:0,words:0,found:[],fail:[],lang:$('#lang').value};
+  const audio=new Audio(); audio.crossOrigin='anonymous'; audio.preload='auto';
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const src=ac.createMediaElementSource(audio), dest=ac.createMediaStreamDestination();
+  src.connect(dest); if($('#stHear').checked) src.connect(ac.destination);
+  const track=dest.stream.getAudioTracks()[0];
+  stRun={stop:false}; $('#stBtn').textContent='إيقاف الفحص'; keepAwake();
+  try{
+    for(let v=d.next; v<=d.to && !stRun.stop; v++){
+      const b=verseBounds(v);
+      if(b){
+        const [file,a,e]=b, url=RECIT.base+String(file).padStart(3,'0')+RECIT.ext;
+        stShow(d,v); markPlaying(v); const lb=(LINEBOX[v]||[])[0]||VERSES[v-1]; if(lb) lb.scrollIntoView({block:'center'});
+        if(audio.src!==url){ audio.src=url; await stWait(audio,'loadedmetadata',60000); }
+        audio.currentTime=a; await stWait(audio,'seeked',30000);
+        const heard=await new Promise(res=>{
+          const r=new SR(); r.lang=d.lang; r.continuous=true; r.interimResults=false; r.maxAlternatives=1;
+          const parts=[]; let ended=false;
+          r.onresult=ev=>{ for(let i=ev.resultIndex;i<ev.results.length;i++) if(ev.results[i].isFinal) parts.push(ev.results[i][0].transcript); };
+          r.onerror=ev=>{ if(ev.error!=='no-speech'&&ev.error!=='aborted') parts.push(''), dlog({ev:'selftest-error', v, error:ev.error}); };
+          r.onend=()=>{ ended=true; res(parts.join(' ')); };
+          r.onstart=async()=>{
+            if(ac.state==='suspended') await ac.resume();
+            await audio.play().catch(()=>{});
+            await new Promise(ok=>{ const iv=setInterval(()=>{ if(stRun.stop||audio.currentTime>=e-0.03||audio.ended){ clearInterval(iv); ok(); } },30); });
+            audio.pause();
+            setTimeout(()=>{ try{ r.stop(); }catch(_){} },1200);   // let the last words settle
+            setTimeout(()=>{ if(!ended){ try{ r.abort(); }catch(_){} } },8000);
+          };
+          try{ r.start(track); }catch(err){ dlog({ev:'selftest-error', v, error:String(err)}); res(null); }
+        });
+        if(heard===null){ msg('لا يدعم هذا المتصفح الفحص التلقائي. استخدم أحدث إصدار من Google Chrome على الحاسوب.'); break; }
+        // check it against the verse alone, exactly as a recitation is checked
+        const vs=W.findIndex(w=>w.verse===v), ve=vs+W.filter(w=>w.verse===v).length;
+        const R=toks(heard), bad=[];
+        if(!R.length){ d.fail.push(v); }
+        else{
+          const res=align(R,vs); const seen=new Set();
+          for(const o of res.ops){ if(o.e===undefined||o.e<vs||o.e>=ve) continue; seen.add(o.e);
+            if(o.t==='bad') bad.push([W[o.e].raw, o.r, +sim(norm(o.r),W[o.e].n).toFixed(2)]);
+            else if(o.t==='miss') bad.push([W[o.e].raw, '', 0]); }
+          // words after the end of what was heard: the recording or the recognition stopped early
+          for(let i=vs;i<ve;i++) if(!seen.has(i) && i>=res.end) bad.push([W[i].raw,'',0]);
+          d.words+=ve-vs;
+          if(bad.length) d.found.push({v, heard, bad});
+        }
+      }
+      d.tested++; d.next=v+1; stSave(d); stShow(d,v+1<=d.to?v+1:0);
+    }
+  }catch(err){ msg('توقّف الفحص: '+(err&&err.message||err)+'. اضغط «ابدأ الفحص» للمتابعة من حيث توقّف.'); dlog({ev:'selftest-error', error:String(err)}); }
+  try{ audio.pause(); ac.close(); }catch(_){}
+  markPlaying(0); releaseWake(); stRun=null; $('#stBtn').textContent='ابدأ الفحص'; stShow(d,0);
+}
+$('#stBtn').onclick=selfTest;
+$('#stCopy').onclick=async()=>{ const d=stLoad(); if(!d) return; const t=stReport(d);
+  try{ await navigator.clipboard.writeText(t); $('#stCopy').textContent='نُسخ التقرير ✓ — الصقه في المحادثة'; setTimeout(()=>$('#stCopy').textContent='نسخ تقرير الفحص',4000); }
+  catch(_){ const b=$('#logBox'); b.hidden=false; b.value=t; b.select(); } };
+$('#stSave').onclick=()=>{ const d=stLoad(); if(!d) return; const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([stReport(d)],{type:'text/plain;charset=utf-8'})); a.download='shatibiyyah-selftest.txt'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); };
+$('#stReset').onclick=()=>{ if(stRun) return; localStorage.removeItem(ST_KEY); stShow(null); };
+stShow(stLoad());
+
 /* ---------- speech recognition ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null, listening=false, lastFinal=-1;
@@ -1680,7 +1784,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-11 · 16';
+const APP_VERSION='2026-12-11 · 17';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
