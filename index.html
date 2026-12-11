@@ -495,7 +495,7 @@ function norm(s){
 }
 // Letters speech recognition often confuses in recited Arabic: swapping one for another of the same
 // group costs a third of a full mistake.
-const CONFUSE={}; for(const g of ['ضظد','ذزظ','سصث','تط','قك','حه','عا','غخ']) for(const x of g) for(const y of g) if(x!==y) (CONFUSE[x]=CONFUSE[x]||new Set()).add(y);
+const CONFUSE={}; for(const g of ['ضظد','ذزظ','سصث','تط','قك','حه','عا','غخ','نل','بم']) for(const x of g) for(const y of g) if(x!==y) (CONFUSE[x]=CONFUSE[x]||new Set()).add(y);
 // In a short word (4 letters or fewer) one changed letter changes the word too much to forgive: there a
 // swap within a group is a full mistake (وغير for وخير).
 let confCost=0.35;
@@ -532,6 +532,21 @@ const ratio=(a,b)=>{const L=Math.max(a.length,b.length); if(!L) return 1; confCo
 const trimTail=s=>s.length>2?s.replace(/[اوي]$/,''):s;   // ألف الإطلاق، صلة الميم…
 // a leading و / ف (and) that the recogniser dropped or added
 const trimConj=s=>s.length>2&&(s[0]==='و'||s[0]==='ف')?s.slice(1):s;
+/* Other spellings speech recognition gives a matn word, worked out from the word as printed:
+   - tanween is pronounced «ن» and often written so: بَارِعٍ → بارعين، سَنًا → سنن، وَمَكٍّ → ومكن
+   - a word that starts with a silent ا (ٱ / ال) after another word: ٱبْنِ → بن
+   - the closing ا of a hemistich (ألف الإطلاق) written as ة: قُنْبُلَا → قنبله */
+let ALTW=null, ALTN=-1;
+function alts(b){
+  if(ALTN!==W.length){ ALTW=new Map(); ALTN=W.length;
+    for(const w of W){ const n=w.n, raw=w.raw, L=[];
+      if(/[ًٌ]/.test(raw)) L.push(n.replace(/ا$/,'')+'ن', n.replace(/ا$/,'')+'ين');   // ـً ـٌ
+      if(/ٍ/.test(raw)) L.push(n+'ين', n+'ن');                                           // ـٍ
+      if(/^[وف]?ٱ/.test(raw) && n.length>=3) L.push(n.replace(/^([وف]?)ا/,'$1'));
+      if(n.length>3 && n.endsWith('ا')) L.push(n.slice(0,-1)+'ه');
+      if(L.length){ const s=ALTW.get(n)||[]; for(const x of L) if(x!==n && !s.includes(x)) s.push(x); ALTW.set(n,s); } } }
+  return ALTW.get(b);
+}
 /* Hearings the reciter confirmed: matn word (normalised) → what the device heard for it. */
 let ACCEPT={};
 const acceptCount=()=>Object.values(ACCEPT).reduce((a,l)=>a+l.length,0);
@@ -540,6 +555,7 @@ const simCache=new Map();
 function sim(a,b){
   if(a===b) return 1;
   if(ACCEPT[b] && ACCEPT[b].includes(a)) return 1;   // the reciter confirmed this hearing of this word («قلتُها صحيحة»)
+  { const al=alts(b); if(al && al.includes(a)) return 0.95; }
   const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
   s=Math.max(ratio(a,b), ratio(trimTail(a),trimTail(b))*0.97);
   if(s<thr) s=Math.max(s,daggerSim(a,b));
@@ -1794,7 +1810,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-11 · 18';
+const APP_VERSION='2026-12-11 · 19';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
