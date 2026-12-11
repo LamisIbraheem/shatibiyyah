@@ -31,6 +31,7 @@
   .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 11px;cursor:pointer;color:var(--ink)}
   .btn:hover{border-color:var(--accent)}
   .btn.on{background:var(--accent-2);border-color:var(--accent);color:var(--accent)}
+  .btn.ok{background:#e6f4ea;border-color:#2e7d32;color:#1b5e20}
   #mic{background:var(--accent);color:#fff;border:none;font-weight:600;padding:8px 18px;border-radius:999px;display:flex;align-items:center;gap:8px}
   #mic.live{background:var(--bad)}
   #mic .dot{width:10px;height:10px;border-radius:50%;background:#fff}
@@ -320,7 +321,7 @@
   <div id="fixWord"></div>
   <div id="fixHeard"></div>
   <div id="fixVerse"></div>
-  <div class="fbtns"><button class="btn on" id="fixSheikh" hidden>صوت الشيخ</button><button class="btn" id="fixSay">نطق الكلمة</button><button class="btn" id="fixRetry">أعد البيت</button><button class="btn" id="fixNext" hidden>الخطأ التالي ‹</button></div>
+  <div class="fbtns"><button class="btn ok" id="fixAccept" hidden title="قرأتُ الكلمة صحيحة وأخطأ الجهاز في سماعها: اعتمدها، وتُقبل هذه القراءة لهذه الكلمة من الآن">قلتُها صحيحة ✓</button><button class="btn on" id="fixSheikh" hidden>صوت الشيخ</button><button class="btn" id="fixSay">نطق الكلمة</button><button class="btn" id="fixRetry">أعد البيت</button><button class="btn" id="fixNext" hidden>الخطأ التالي ‹</button></div>
   <div id="fixAudio" hidden><div class="abar"><i></i></div><span id="fixAudioInfo"></span></div>
 </div>
 <div id="heardbar">اضغط «ابدأ التسميع» ثم اقرأ من البيت المظلَّل. انقر أي كلمة لتبدأ منها.</div>
@@ -353,6 +354,7 @@
       <div class="row"><label><input type="checkbox" id="autoJump" checked> القفز تلقائيًا إذا بدأتَ من موضع آخر</label></div>
       <div class="row"><label><input type="checkbox" id="livePop" checked> أظهر التصحيح فور الخطأ أثناء التسميع</label></div>
       <div class="row"><label><input type="checkbox" id="reviewStop" checked> راجع الأخطاء عند إيقاف التسميع</label></div>
+      <div class="row" id="acceptRow"><label>كلمات اعتمدتَها بـ«قلتُها صحيحة»: <b id="acceptN">٠</b></label><button class="btn" id="acceptClear">مسحها</button></div>
       <div class="legend"><span class="s-ok">صحيح</span><span class="s-bad">خطأ</span><span class="s-miss">سقط</span><span class="s-fix">صُحِّح</span></div>
     </div>
     <div>
@@ -420,6 +422,7 @@
       <dl>
         <dt class="needs-audio"><span class="kb kb-on">صوت الشيخ</span></dt><dd class="needs-audio">تلاوة الشيخ لهذا البيت.</dd>
         <dt><span class="kb">نطق الكلمة</span></dt><dd>ينطق الهاتف الكلمة الصحيحة.</dd>
+        <dt><span class="kb">قلتُها صحيحة ✓</span></dt><dd>إذا قرأتَ الكلمة صحيحة وأخطأ الجهاز في سماعها: تُعتمد صحيحة، ويقبل التطبيق ما سمعه لهذه الكلمة من الآن على هذا الجهاز. تجد عددها في «اللوحة» ويمكنك مسحها.</dd>
         <dt><span class="kb">أعد البيت</span></dt><dd>يغلق البطاقة ويبدأ الاستماع من أول البيت لتعيد قراءته.</dd>
         <dt><span class="kb kb-next">الخطأ التالي ‹</span></dt><dd>ينتقل إلى الخطأ التالي.</dd>
         <dt><span class="kb">✕</span></dt><dd>يغلق البطاقة وينقل الإطار الأصفر إلى أول البيت التالي.</dd>
@@ -518,9 +521,14 @@ const ratio=(a,b)=>{const L=Math.max(a.length,b.length); if(!L) return 1; confCo
 const trimTail=s=>s.length>2?s.replace(/[اوي]$/,''):s;   // ألف الإطلاق، صلة الميم…
 // a leading و / ف (and) that the recogniser dropped or added
 const trimConj=s=>s.length>2&&(s[0]==='و'||s[0]==='ف')?s.slice(1):s;
+/* Hearings the reciter confirmed: matn word (normalised) → what the device heard for it. */
+let ACCEPT={};
+const acceptCount=()=>Object.values(ACCEPT).reduce((a,l)=>a+l.length,0);
+function showAcceptN(){ const e=document.getElementById('acceptN'); if(e) e.textContent=arNum(acceptCount()); }
 const simCache=new Map();
 function sim(a,b){
   if(a===b) return 1;
+  if(ACCEPT[b] && ACCEPT[b].includes(a)) return 1;   // the reciter confirmed this hearing of this word («قلتُها صحيحة»)
   const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
   s=Math.max(ratio(a,b), ratio(trimTail(a),trimTail(b))*0.97);
   if(s<thr) s=Math.max(s,daggerSim(a,b));
@@ -1112,6 +1120,7 @@ function showFix(i){
     if(t.i===i) s.className='fhit'; else if(t.i>=0 && W[t.i].st) s.className='f-'+W[t.i].st;
     vv.appendChild(s);
   }
+  $('#fixAccept').hidden = !(w.st==='bad' && w.heard);
   $('#fixSay').hidden=!('speechSynthesis' in window);
   $('#fixSheikh').hidden=!sheikhFor(w.verse);
 }
@@ -1281,6 +1290,20 @@ function reviewAfterStop(){
   if(!L.length){ reviewList=null; return; }
   reviewList=L; const i=L[0]; const v=W[i].verse; pos=W.findIndex(w=>w.verse===v); afterChange(); showFix(i);
 }
+// «قلتُها صحيحة»: the word was recited right and the device misheard it. Mark it right and accept
+// this hearing for this word from now on; in a review, go on to the next mistake.
+$('#fixAccept').onclick=()=>{
+  const i=fixIdx; if(i<0) return; const w=W[i]; const h=norm(w.heard||''); if(!h) return;
+  (ACCEPT[w.n]=ACCEPT[w.n]||[]); if(!ACCEPT[w.n].includes(h)) ACCEPT[w.n].push(h);
+  simCache.clear(); showAcceptN();
+  dlog({ev:'accept', word:w.n, heard:h});
+  setSt(i,'ok'); sessMist.delete(i);
+  if(reviewList){ reviewList=reviewList.filter(j=>j!==i); if(!reviewList.length) reviewList=null; }
+  afterChange(false);
+  const L=mistakeList(); const nxt=reviewList ? (L.find(j=>j>i) ?? L[0]) : undefined;
+  if(nxt!==undefined){ pos=W.findIndex(x=>x.verse===W[nxt].verse); afterChange(); showFix(nxt); } else hideFix();
+};
+$('#acceptClear').onclick=()=>{ if(!acceptCount()) return; if(!confirm('مسح كل الكلمات التي اعتمدتَها؟')) return; ACCEPT={}; simCache.clear(); showAcceptN(); save(); };
 $('#fixSay').onclick=()=>{ if(fixIdx>=0) sayArabic(W[fixIdx].raw); };
 // "repeat the verse": close the card, go to the start of the verse and listen
 $('#fixRetry').onclick=()=>{
@@ -1529,7 +1552,7 @@ function save(){
     const st=W.map(w=>w.st==='ok'?'o':w.st==='bad'?'b':w.st==='miss'?'m':w.st==='fixed'?'f':'.').join('');
     const heard={}; W.forEach((w,i)=>{ if(w.heard) heard[i]=w.heard; });
     localStorage.setItem(STORE,JSON.stringify({
-      text:customText?text:null, notes:NOTES, h:hash(text), st, heard, pos,
+      text:customText?text:null, notes:NOTES, accept:ACCEPT, h:hash(text), st, heard, pos,
       thr, fs:$('#fs').value, lang:$('#lang').value, hide:document.body.classList.contains('hide'),
       autoJump:$('#autoJump').checked, livePop:$('#livePop').checked, reviewStop:$('#reviewStop').checked, pdfPage, pdfScale, showPdf:document.body.classList.contains('showpdf'),
       pageMode:document.body.classList.contains('pagemode')
@@ -1657,7 +1680,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-10 · 15';
+const APP_VERSION='2026-12-11 · 16';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
@@ -1744,6 +1767,8 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape' && document.body.cl
   customText=!!s.text && canon(s.text)!==canon(defaultText);
   render(customText ? s.text : defaultText);
   if(s.notes && typeof s.notes==='object'){ NOTES=s.notes; renderNotes(); }
+  if(s.accept && typeof s.accept==='object'){ ACCEPT=s.accept; simCache.clear(); }
+  showAcceptN();
   if(s.thr){ thr=+s.thr; $('#thr').value=thr; $('#thrV').textContent=thr.toFixed(2); }
   if(s.fs){ $('#fs').value=s.fs; document.documentElement.style.setProperty('--fs',s.fs+'px'); }
   if(s.lang) $('#lang').value=s.lang;
