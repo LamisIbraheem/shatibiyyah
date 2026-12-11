@@ -357,8 +357,9 @@
       <div class="row"><label><input type="checkbox" id="reviewStop" checked> راجع الأخطاء عند إيقاف التسميع</label></div>
       <div id="stBox" class="stbox needs-audio">
         <b>فحص تلقائي بصوت الشيخ</b>
-        <p class="sthint">يمرّر تلاوة الشيخ على التعرّف على الكلام ويحصي الكلمات الصحيحة التي يحكم عليها التطبيق بالخطأ. على الحاسوب في Chrome، ويستغرق المتن كله نحو ثلاث ساعات ونصف؛ يمكن إيقافه ومتابعته لاحقًا.</p>
+        <p class="sthint">يمرّر تلاوة الشيخ على التعرّف على الكلام ويحصي الكلمات الصحيحة التي يحكم عليها التطبيق بالخطأ. على الحاسوب في Chrome، يعمل على دفعات: كل دفعة تتوقف وحدها، و«تابع الفحص» يكمل من حيث توقف في التقرير نفسه، ولو بعد أيام. المتن كله نحو ثلاث ساعات ونصف.</p>
         <div class="row">من البيت <input type="number" id="stFrom" min="1" max="1173" value="1"> إلى <input type="number" id="stTo" min="1" max="1173" value="1173"></div>
+        <div class="row"><label>كل دفعة</label><select id="stBatch"><option value="50">٥٠ بيتًا (نحو ١٠ دقائق)</option><option value="100" selected>١٠٠ بيت (نحو ٢٠ دقيقة)</option><option value="200">٢٠٠ بيت (نحو ٤٠ دقيقة)</option><option value="99999">حتى النهاية</option></select></div>
         <div class="row"><label><input type="checkbox" id="stHear"> أسمِعني التلاوة أثناء الفحص</label></div>
         <div class="row"><button class="btn on" id="stBtn">ابدأ الفحص</button><button class="btn" id="stReset">بدء من جديد</button></div>
         <div id="stInfo"></div>
@@ -1341,12 +1342,13 @@ let stRun=null;
 function stLoad(){ try{ return JSON.parse(localStorage.getItem(ST_KEY))||null; }catch(_){ return null; } }
 function stSave(d){ try{ localStorage.setItem(ST_KEY,JSON.stringify(d)); }catch(_){} }
 function stShow(d,now){
-  const info=$('#stInfo'); if(!d){ info.textContent=''; $('#stCopy').hidden=$('#stSave').hidden=true; return; }
+  const info=$('#stInfo'); if(!d){ info.textContent=''; $('#stCopy').hidden=$('#stSave').hidden=true; stButton(); return; }
   const words=d.words||0, bad=d.found.reduce((a,f)=>a+f.bad.length,0);
   info.textContent=(now?'يُفحص البيت '+arNum(now)+' — ':'')+'فُحص '+arNum(d.tested)+' بيتًا ('+arNum(words)+' كلمة)، '
     +'كلمات قُرئت صحيحة وحُكم عليها بالخطأ: '+arNum(bad)
     +(d.next<=d.to&&!now?' — توقّف عند البيت '+arNum(d.next):'')+(d.next>d.to?' — اكتمل الفحص':'');
   $('#stCopy').hidden=$('#stSave').hidden=!d.tested;
+  stButton();
 }
 function stReport(d){
   const head={selftest:true, version:APP_VERSION, lang:d.lang, threshold:thr, from:d.from, to:d.to, next:d.next, tested:d.tested, words:d.words,
@@ -1370,8 +1372,9 @@ async function selfTest(){
   src.connect(dest); if($('#stHear').checked) src.connect(ac.destination);
   const track=dest.stream.getAudioTracks()[0];
   stRun={stop:false}; $('#stBtn').textContent='إيقاف الفحص'; keepAwake();
+  const batchEnd=d.next+(+$('#stBatch').value||100);   // this run stops by itself after one batch
   try{
-    for(let v=d.next; v<=d.to && !stRun.stop; v++){
+    for(let v=d.next; v<=d.to && v<batchEnd && !stRun.stop; v++){
       const b=verseBounds(v);
       if(b){
         const [file,a,e]=b, url=RECIT.base+String(file).padStart(3,'0')+RECIT.ext;
@@ -1414,7 +1417,14 @@ async function selfTest(){
     }
   }catch(err){ msg('توقّف الفحص: '+(err&&err.message||err)+'. اضغط «ابدأ الفحص» للمتابعة من حيث توقّف.'); dlog({ev:'selftest-error', error:String(err)}); }
   try{ audio.pause(); ac.close(); }catch(_){}
-  markPlaying(0); releaseWake(); stRun=null; $('#stBtn').textContent='ابدأ الفحص'; stShow(d,0);
+  markPlaying(0); releaseWake(); stRun=null; stShow(d,0);
+}
+// the button says where the next run starts: a test left unfinished carries on with the next batch
+function stButton(){
+  if(stRun) return;
+  const d=stLoad(), b=$('#stBtn');
+  b.textContent = d && d.next<=d.to && d.tested ? 'تابع الفحص من البيت '+arNum(d.next) : 'ابدأ الفحص';
+  if(d && d.tested){ $('#stFrom').value=d.from; $('#stTo').value=d.to; }
 }
 $('#stBtn').onclick=selfTest;
 $('#stCopy').onclick=async()=>{ const d=stLoad(); if(!d) return; const t=stReport(d);
@@ -1784,7 +1794,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-11 · 17';
+const APP_VERSION='2026-12-11 · 18';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
