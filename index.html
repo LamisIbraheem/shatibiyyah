@@ -903,6 +903,25 @@ function setPageMode(on){
 // costs: skipping a written word (DEL) and ignoring a recited word (INS) weigh the same, so wrong words at
 // the end of a phrase are marked rather than ignored; a mismatch costs less the closer the two words are
 const DEL=1.0, INS=1.1, SUB=1.3;   // INS a little above DEL: "skipped one, said the next" beats "said an extra word"
+/* Two words joined by a silent ا («حَبْلَ الْعِدَا» is said حَبْلَلْعِدَا): speech recognition may put the
+   space in the wrong place («حبله لعده»، «فيل كل»). The pair is right when, read as one stream, it matches
+   the matn and every difference sits at the joint: the last letter of the first word, the first letter of
+   the second, and an ending written as ه/ة for ا. A wrong letter anywhere else still fails it. */
+function pairOK(h1,h2,m1,m2,raw2){
+  if(!(m2.startsWith('ال') || /^[وف]?ٱ/.test(raw2||''))) return false;
+  const m2w=m2.replace(/^ا/,'');                        // the ا is not pronounced
+  for(const end of [false,true]){
+    const hh=end ? h1.replace(/[هة]$/,'ا')+h2.replace(/[هة]$/,'ا') : h1+h2;
+    const A=hh, M=m1+m2w;
+    if(A===M) return true;
+    let p=0; while(p<A.length && p<M.length && A[p]===M[p]) p++;
+    let q=0; while(q<A.length-p && q<M.length-p && A[A.length-1-q]===M[M.length-1-q]) q++;
+    // the letters that differ must all lie at the joint: from the first word's last letter
+    // to the second word's first letter
+    if(p>=m1.length-1 && M.length-q<=m1.length+1 && A.length-p-q<=2 && ratio(A,M)>=thr) return true;
+  }
+  return false;
+}
 function align(R,start){
   const m=R.length, end=Math.min(W.length,start+m+6), n=end-start;
   const D=[],B=[];
@@ -919,6 +938,9 @@ function align(R,start){
       // two spoken words = one written word
       if(i>=2){ const s3=sim(R[i-2].n+R[i-1].n,W[start+j-1].n);
         if(s3>=thr){ const c=D[i-2][j-1]+(1-s3)*0.5+0.05; if(c<D[i][j]){D[i][j]=c;B[i][j]=5;} } }
+      // two spoken words = two written words, with the space misplaced at a silent ا
+      if(i>=2 && j>=2 && pairOK(R[i-2].n,R[i-1].n,W[start+j-2].n,W[start+j-1].n,W[start+j-1].raw)){
+        const c=D[i-2][j-2]+0.15; if(c<D[i][j]){D[i][j]=c;B[i][j]=6;} }
     }
   }
   let bj=0; for(let j=1;j<=n;j++) if(D[m][j]<=D[m][bj]+1e-9) bj=j;   // on a tie, the reading that gets further
@@ -929,6 +951,7 @@ function align(R,start){
       ops.push({t:ok?'ok':'bad',e:start+j-1,r:R[i-1].raw}); i--; j--; }
     else if(b===4){ matches++; ops.push({t:'ok',e:start+j-1},{t:'ok',e:start+j-2}); i--; j-=2; }
     else if(b===5){ matches++; ops.push({t:'ok',e:start+j-1}); i-=2; j--; }
+    else if(b===6){ matches+=2; ops.push({t:'ok',e:start+j-1},{t:'ok',e:start+j-2}); i-=2; j-=2; }
     else if(b===2){ ops.push({t:'miss',e:start+j-1}); j--; }
     else { ops.push({t:'ins',r:R[i-1].raw}); i--; }
   }
@@ -1810,7 +1833,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-11 · 19';
+const APP_VERSION='2026-12-11 · 20';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
