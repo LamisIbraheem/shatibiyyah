@@ -560,14 +560,22 @@ let ACCEPT={};
 const acceptCount=()=>Object.values(ACCEPT).reduce((a,l)=>a+l.length,0);
 function showAcceptN(){ const e=document.getElementById('acceptN'); if(e) e.textContent=arNum(acceptCount()); }
 const simCache=new Map();
+// sim() runs thousands of times for each phrase heard, so every result is kept (simCache) and
+// computed only once per pair of words
 function sim(a,b){
   if(a===b) return 1;
   if(ACCEPT[b] && ACCEPT[b].includes(a)) return 1;   // the reciter confirmed this hearing of this word («قلتُها صحيحة»)
+  const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
+  s=simCompute(a,b);
+  if(simCache.size>50000) simCache.clear();
+  simCache.set(k,s); return s;
+}
+function simCompute(a,b){
   { const al=alts(b); if(al){ if(al.includes(a)) return 0.95;
       // the spelled-out form may carry a near letter too (مُدْغَمٌ → «مضغمون»)
       let best=0; for(const x of al) best=Math.max(best, ratio(a,x)*0.95);
-      if(best>=thr){ if(simCache.size>50000) simCache.clear(); simCache.set(a+'|'+b,best); return best; } } }
-  const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
+      if(best>=thr) return best; } }
+  let s;
   // a closing ا / و / ي that one side has and the other lacks (ألف الإطلاق، صلة الميم: عليهم for عليهمو),
   // and ى heard as ا (العدى for العدا), are not mistakes; a closing و said for ا or ي (العدو for العدا) is
   const ay=x=>x.replace(/ي$/,'ا');
@@ -579,8 +587,7 @@ function sim(a,b){
     const ca=trimConj(a), cb=trimConj(b);
     if(ca!==a||cb!==b) s=Math.max(s, ratio(ca,b)*0.8, ratio(a,cb)*0.8, ratio(trimTail(ca),trimTail(cb))*0.78);   // just under the default threshold: a dropped و is a real mistake, but it lines up as one wrong word
   }
-  if(simCache.size>50000) simCache.clear();
-  simCache.set(k,s); return s;
+  return s;
 }
 
 /* ---------- state ---------- */
@@ -958,13 +965,25 @@ function pairJoint(h1,h2,m1,m2){
   }
   return false;
 }
+/* Speed: the n-th word heard lines up with a written word not far from the n-th, so only a band around
+   that diagonal is worked out (a reciter who jumps further is found by relocate() before this runs).
+   That keeps a long phrase (60 words) to a few milliseconds instead of a few hundred. */
+let BAND=20;
+const pairCache=new Map();
+function pairOKc(h1,h2,m1,m2,raw2){
+  const k=h1+'|'+h2+'|'+m1+'|'+m2; let v=pairCache.get(k);
+  if(v===undefined){ v=pairOK(h1,h2,m1,m2,raw2); if(pairCache.size>20000) pairCache.clear(); pairCache.set(k,v); }
+  return v;
+}
 function align(R,start){
   const m=R.length, end=Math.min(W.length,start+m+6), n=end-start;
   const D=[],B=[];
-  for(let i=0;i<=m;i++){ D.push(new Float64Array(n+1)); B.push(new Uint8Array(n+1)); }
+  for(let i=0;i<=m;i++){ D.push(new Float64Array(n+1).fill(1e9)); B.push(new Uint8Array(n+1)); }
+  D[0][0]=0;
   for(let j=1;j<=n;j++){ D[0][j]=j*DEL; B[0][j]=2; }
-  for(let i=1;i<=m;i++){ D[i][0]=i*INS; B[i][0]=3;
-    for(let j=1;j<=n;j++){
+  for(let i=1;i<=m;i++){ if(i<=BAND){ D[i][0]=i*INS; B[i][0]=3; }
+    const jlo=Math.max(1,i-BAND), jhi=Math.min(n,i+BAND+6);
+    for(let j=jlo;j<=jhi;j++){
       const s=sim(R[i-1].n,W[start+j-1].n);
       const d=D[i-1][j-1]+(s>=thr?(1-s)*0.5:SUB-0.6*s), del=D[i][j-1]+DEL, ins=D[i-1][j]+INS;
       if(d<=del&&d<=ins){D[i][j]=d;B[i][j]=1;} else if(del<=ins){D[i][j]=del;B[i][j]=2;} else {D[i][j]=ins;B[i][j]=3;}
@@ -975,11 +994,13 @@ function align(R,start){
       if(i>=2){ const s3=sim(R[i-2].n+R[i-1].n,W[start+j-1].n);
         if(s3>=thr){ const c=D[i-2][j-1]+(1-s3)*0.5+0.05; if(c<D[i][j]){D[i][j]=c;B[i][j]=5;} } }
       // two spoken words = two written words, with the space misplaced at a silent ا
-      if(i>=2 && j>=2 && pairOK(R[i-2].n,R[i-1].n,W[start+j-2].n,W[start+j-1].n,W[start+j-1].raw)){
+      // (only worth asking where the words do not already fit one by one)
+      if(i>=2 && j>=2 && (s<thr || sim(R[i-2].n,W[start+j-2].n)<thr) &&
+         pairOKc(R[i-2].n,R[i-1].n,W[start+j-2].n,W[start+j-1].n,W[start+j-1].raw)){
         const c=D[i-2][j-2]+0.15; if(c<D[i][j]){D[i][j]=c;B[i][j]=6;} }
     }
   }
-  let bj=0; for(let j=1;j<=n;j++) if(D[m][j]<=D[m][bj]+1e-9) bj=j;   // on a tie, the reading that gets further
+  let bj=0; for(let j=1;j<=n;j++) if(D[m][j]<1e9 && D[m][j]<=D[m][bj]+1e-9) bj=j;   // on a tie, the reading that gets further
   const ops=[]; let i=m,j=bj,matches=0;
   while(i>0||j>0){
     const b=B[i][j];
@@ -1937,7 +1958,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-14 · 26';
+const APP_VERSION='2026-12-14 · 27';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
