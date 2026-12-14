@@ -1379,20 +1379,28 @@ $('#fixClose').onclick=()=>{
    otherwise through every mistake still on the page, in the order of the matn */
 let reviewList=null, sessMist=new Set();
 const isMistake=i=>W[i]&&(W[i].st==='bad'||W[i].st==='miss');
-function mistakeList(){ return reviewList ? reviewList : W.map((w,i)=>i).filter(isMistake); }
+// the mistakes a card steps through: the review's, else this session's, else (no session yet) all saved ones
+function mistakeList(){
+  if(reviewList) return reviewList;
+  const S=[...sessMist].filter(isMistake).sort((a,b)=>a-b);
+  return sessMist.size ? S : W.map((w,i)=>i).filter(isMistake);
+}
 function fixNav(i){
   const L=mistakeList(), k=L.indexOf(i);
   const lab=$('#fixCount');
   if(k>=0){ lab.textContent=(reviewList?'مراجعة: ':'الخطأ ')+arNum(k+1)+' من '+arNum(L.length); }
   else lab.textContent = L.length ? ('الأخطاء: '+arNum(L.length)) : '';
-  const nxt=L.find(j=>j>i) ?? (k<0 ? L[0] : undefined);
+  const nxt=L.find(j=>j>i);   // only forward: never back to an earlier place
   $('#fixNext').hidden = nxt===undefined;
   $('#fixNext').dataset.to = nxt===undefined ? '' : nxt;
 }
 $('#fixNext').onclick=()=>{
   const j=$('#fixNext').dataset.to; if(j==='') return;
   if(sheikhMode==='card') stopSheikh();
-  const i=+j; const v=W[i].verse; pos=W.findIndex(w=>w.verse===v); afterChange(); showFix(i);
+  const i=+j;
+  // while reciting, only the card moves on: the yellow box stays where the reciter is
+  if(!listening){ const v=W[i].verse; pos=W.findIndex(w=>w.verse===v); afterChange(); }
+  showFix(i);
 };
 function reviewAfterStop(){
   const L=[...sessMist].filter(isMistake).sort((a,b)=>a-b);
@@ -1958,7 +1966,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-14 · 27';
+const APP_VERSION='2026-12-14 · 28';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
