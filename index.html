@@ -504,7 +504,10 @@ const subCost=(x,y)=>x===y?0:(CONFUSE[x]&&CONFUSE[x].has(y)?confCost:1);
 // any other letter costs more, so that dropping a consonant from a long word (وترداه for وترداده) is a mistake.
 const WEAK=new Set('اويىهءةئؤأإآ');
 // و / ي as long vowels are the letters recognition drops most (بسكن for بسكون): they cost less.
-const gapCost=ch=>(ch==='و'||ch==='ي')?0.75:WEAK.has(ch)?1:1.35;
+// An ا added or left out inside a word costs as much as a consonant (الاعداء for العدا، يرتع for يرتاع):
+// the Shatibiyyah teaches readings that differ by just that ا (مالك / ملك). A closing ا is handled apart
+// (trimTail), and the words written without their ا are listed in DAGGER.
+const gapCost=ch=>(ch==='و'||ch==='ي')?0.75:ch==='ا'?1.35:WEAK.has(ch)?1:1.35;
 /* Words that ordinary spelling writes without their long ا (a small dagger alif instead): speech
    recognition writes them that way (رحمن، هذا، لكن) while the matn may spell the ا out (رحمانا، هاذا).
    Only for these is a missing ا forgiven. A general rule would also forgive the pairs the Shatibiyyah
@@ -1837,7 +1840,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-13 · 21';
+const APP_VERSION='2026-12-13 · 22';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
