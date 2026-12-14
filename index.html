@@ -354,8 +354,8 @@
       <div class="row"><label>حجم الخط</label><input type="range" id="fs" min="18" max="48" step="1" value="28"></div>
       <div class="row"><label><input type="checkbox" id="autoJump" checked> القفز تلقائيًا إذا بدأتَ من موضع آخر</label></div>
       <div class="row"><label><input type="checkbox" id="livePop" checked> أظهر التصحيح فور الخطأ أثناء التسميع</label></div>
-      <div class="row"><label><input type="checkbox" id="hints"> تلميحات للتعرّف على الكلام (تجريبي): يُعطى المتعرِّف كلماتِ البيت وما بعده ليسمعها أدق</label></div>
-      <div class="row"><span id="hintInfo" class="sthint"></span><button class="btn" id="hintInstall" hidden>تنزيل التعرّف العربي على الجهاز</button></div>
+      <div class="row hintrow" hidden><label><input type="checkbox" id="hints"> تلميحات للتعرّف على الكلام (تجريبي): يُعطى المتعرِّف كلماتِ البيت وما بعده ليسمعها أدق</label></div>
+      <div class="row hintrow" hidden><span id="hintInfo" class="sthint"></span><button class="btn" id="hintInstall" hidden>تنزيل التعرّف العربي على الجهاز</button></div>
       <div class="row"><label><input type="checkbox" id="reviewStop" checked> راجع الأخطاء عند إيقاف التسميع</label></div>
       <div id="stBox" class="stbox needs-audio">
         <b>فحص تلقائي بصوت الشيخ</b>
@@ -1540,6 +1540,16 @@ async function hintsCheck(){
   else if(st==='downloadable'||st==='downloading'){ info.textContent='يحتاج Chrome إلى تنزيل التعرّف العربي على الجهاز مرة واحدة.'; btn.hidden=false; }
   else info.textContent='لا يتوفر في هذا المتصفح تعرّف عربي على الجهاز ('+lang+')، والتلميحات لا تعمل بدونه. يستمر التسميع كالمعتاد.';
 }
+// The switch is shown only where hints can work: a browser that has, or can download, an on-device
+// recogniser for the chosen dialect. Elsewhere it stays hidden (and off), so it never clutters the panel.
+async function hintsOffer(){
+  let st='unavailable';
+  try{ if(SR && SR.available && window.SpeechRecognitionPhrase) st=await SR.available({langs:[$('#lang').value],processLocally:true}); }catch(_){}
+  const can = st==='available'||st==='downloadable'||st==='downloading';
+  document.querySelectorAll('.hintrow').forEach(e=>e.hidden=!can);
+  if(!can && $('#hints').checked){ $('#hints').checked=false; hintLocal=false; save(); }
+  if(can) hintsCheck();
+}
 async function hintsInstall(){
   const lang=$('#lang').value, info=$('#hintInfo');
   info.textContent='جارٍ التنزيل… قد يستغرق دقائق.'; $('#hintInstall').hidden=true;
@@ -1787,7 +1797,7 @@ $('#hideBtn').onclick=()=>{ document.body.classList.toggle('hide'); $('#hideBtn'
 $('#sideBtn').onclick=()=>document.body.classList.toggle('showside');
 $('#thr').oninput=e=>{ thr=+e.target.value; $('#thrV').textContent=thr.toFixed(2); simCache.clear(); save(); };
 $('#fs').oninput=e=>{ document.documentElement.style.setProperty('--fs',e.target.value+'px'); fitFont(); save(); };
-$('#lang').onchange=()=>{ save(); hintsCheck(); if(listening){ stopRec(false); setTimeout(startRec,300); } };
+$('#lang').onchange=()=>{ save(); hintsOffer(); if(listening){ stopRec(false); setTimeout(startRec,300); } };
 $('#autoJump').onchange=save; $('#livePop').onchange=save; $('#hints').onchange=()=>{ hintsFailed=false; save(); if(!stRun) stShow(stLoad()); hintsCheck(); }; $('#hintInstall').onclick=hintsInstall; $('#reviewStop').onchange=save;
 
 /* ---------- persistence ---------- */
@@ -1927,7 +1937,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-14 · 25';
+const APP_VERSION='2026-12-14 · 26';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
@@ -2021,7 +2031,8 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape' && document.body.cl
   if(s.lang) $('#lang').value=s.lang;
   if(s.autoJump===false) $('#autoJump').checked=false;
   if(s.livePop===false) $('#livePop').checked=false;
-  if(s.hints){ $('#hints').checked=true; stShow(stLoad()); setTimeout(hintsCheck,0); }
+  if(s.hints){ $('#hints').checked=true; stShow(stLoad()); }
+  setTimeout(hintsOffer,0);
   if(s.reviewStop===false) $('#reviewStop').checked=false;
   if(s.hide){ document.body.classList.add('hide'); $('#hideBtn').classList.add('on'); }
   if(s.pdfPage) pdfPage=s.pdfPage; if(s.pdfScale) pdfScale=s.pdfScale;
