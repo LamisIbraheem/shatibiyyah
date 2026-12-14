@@ -557,7 +557,11 @@ function sim(a,b){
   if(ACCEPT[b] && ACCEPT[b].includes(a)) return 1;   // the reciter confirmed this hearing of this word («قلتُها صحيحة»)
   { const al=alts(b); if(al && al.includes(a)) return 0.95; }
   const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
-  s=Math.max(ratio(a,b), ratio(trimTail(a),trimTail(b))*0.97);
+  // a closing ا / و / ي that one side has and the other lacks (ألف الإطلاق، صلة الميم: عليهم for عليهمو),
+  // and ى heard as ا (العدى for العدا), are not mistakes; a closing و said for ا or ي (العدو for العدا) is
+  const ay=x=>x.replace(/ي$/,'ا');
+  const vEnd=x=>/[اوي]$/.test(x);
+  s=Math.max(ratio(a,b), vEnd(b)?0:ratio(trimTail(a),b)*0.97, vEnd(a)?0:ratio(a,trimTail(b))*0.97, ratio(ay(a),ay(b))*0.97);
   if(s<thr) s=Math.max(s,daggerSim(a,b));
   // the ا of «ال» is silent after a word (وَفِي الْكُلِّ is said فِلْكُلِّ): «لكل» for «الكل»
   if(s<thr && ((b.startsWith('ال') && a===b.slice(1)) || (a.startsWith('ال') && b===a.slice(1)))) s=0.95;  if(s<0.9){
@@ -1833,7 +1837,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-11 · 20';
+const APP_VERSION='2026-12-13 · 21';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
