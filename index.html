@@ -354,6 +354,8 @@
       <div class="row"><label>حجم الخط</label><input type="range" id="fs" min="18" max="48" step="1" value="28"></div>
       <div class="row"><label><input type="checkbox" id="autoJump" checked> القفز تلقائيًا إذا بدأتَ من موضع آخر</label></div>
       <div class="row"><label><input type="checkbox" id="livePop" checked> أظهر التصحيح فور الخطأ أثناء التسميع</label></div>
+      <div class="row"><label><input type="checkbox" id="hints"> تلميحات للتعرّف على الكلام (تجريبي): يُعطى المتعرِّف كلماتِ البيت وما بعده ليسمعها أدق</label></div>
+      <div class="row"><span id="hintInfo" class="sthint"></span><button class="btn" id="hintInstall" hidden>تنزيل التعرّف العربي على الجهاز</button></div>
       <div class="row"><label><input type="checkbox" id="reviewStop" checked> راجع الأخطاء عند إيقاف التسميع</label></div>
       <div id="stBox" class="stbox needs-audio">
         <b>فحص تلقائي بصوت الشيخ</b>
@@ -1166,7 +1168,9 @@ function applyWords(R,live=false){
   if(newBad>=0 && $('#livePop').checked){ reviewList=null; showFix(newBad); } else fixCardUpdate();
   return used;
 }
-function afterChange(scroll=true){ showCur(scroll); updateStats(); save(); }
+function afterChange(scroll=true){ showCur(scroll); updateStats(); save();
+  // keep the hints a little ahead of the reciter (used from the recogniser's next start)
+  if(listening && rec && hintsOn() && (curVerse()>=hintFrom+2 || curVerse()<hintFrom)) applyHints(rec, curVerse()); }
 
 function updateStats(){
   let ok=0,bad=0,miss=0,fix=0; const items=[];
@@ -1411,9 +1415,11 @@ $('#fixRetry').onclick=()=>{
    correctly, so every word that comes out wrong or missing is one the device mishears: the report
    lists them all. Progress is kept, so a stopped test resumes where it stopped. */
 const ST_KEY='shatibiyyah.selftest';
+// a test run with phrase hints is kept apart from one without, so the two can be compared
+const stKey=()=>ST_KEY+($('#hints').checked?'.hints':'');
 let stRun=null;
-function stLoad(){ try{ return JSON.parse(localStorage.getItem(ST_KEY))||null; }catch(_){ return null; } }
-function stSave(d){ try{ localStorage.setItem(ST_KEY,JSON.stringify(d)); }catch(_){} }
+function stLoad(){ try{ return JSON.parse(localStorage.getItem(stKey()))||null; }catch(_){ return null; } }
+function stSave(d){ try{ localStorage.setItem(stKey(),JSON.stringify(d)); }catch(_){} }
 function stShow(d,now){
   const info=$('#stInfo'); if(!d){ info.textContent=''; $('#stCopy').hidden=$('#stSave').hidden=true; stButton(); return; }
   const words=d.words||0, bad=d.found.reduce((a,f)=>a+f.bad.length,0);
@@ -1425,7 +1431,7 @@ function stShow(d,now){
 }
 function stReport(d){
   const head={selftest:true, version:APP_VERSION, lang:d.lang, threshold:thr, from:d.from, to:d.to, next:d.next, tested:d.tested, words:d.words,
-    falseWrong:d.found.reduce((a,f)=>a+f.bad.length,0), browser:navigator.userAgent};
+    falseWrong:d.found.reduce((a,f)=>a+f.bad.length,0), hints:$('#hints').checked, browser:navigator.userAgent};
   return [JSON.stringify(head), ...d.found.map(f=>JSON.stringify(f)), ...(d.fail&&d.fail.length?[JSON.stringify({noSpeech:d.fail})]:[])].join('\n');
 }
 const stWait=(el,ev,ms=15000)=>new Promise((res,rej)=>{ const t=setTimeout(()=>{ el.removeEventListener(ev,f); rej(new Error('timeout '+ev)); },ms); const f=()=>{ clearTimeout(t); el.removeEventListener(ev,f); res(); }; el.addEventListener(ev,f); });
@@ -1456,9 +1462,10 @@ async function selfTest(){
         audio.currentTime=a; await stWait(audio,'seeked',30000);
         const heard=await new Promise(res=>{
           const r=new SR(); r.lang=d.lang; r.continuous=true; r.interimResults=false; r.maxAlternatives=1;
+          applyHints(r, v);
           const parts=[]; let ended=false;
           r.onresult=ev=>{ for(let i=ev.resultIndex;i<ev.results.length;i++) if(ev.results[i].isFinal) parts.push(ev.results[i][0].transcript); };
-          r.onerror=ev=>{ if(ev.error!=='no-speech'&&ev.error!=='aborted') parts.push(''), dlog({ev:'selftest-error', v, error:ev.error}); };
+          r.onerror=ev=>{ if(hintsError(ev)) return; if(ev.error!=='no-speech'&&ev.error!=='aborted') parts.push(''), dlog({ev:'selftest-error', v, error:ev.error}); };
           r.onend=()=>{ ended=true; res(parts.join(' ')); };
           r.onstart=async()=>{
             if(ac.state==='suspended') await ac.resume();
@@ -1471,6 +1478,7 @@ async function selfTest(){
           try{ r.start(track); }catch(err){ dlog({ev:'selftest-error', v, error:String(err)}); res(null); }
         });
         if(heard===null){ msg('لا يدعم هذا المتصفح الفحص التلقائي. استخدم أحدث إصدار من Google Chrome على الحاسوب.'); break; }
+        if($('#hints').checked && hintsFailed){ msg('هذا المتصفح لا يقبل التلميحات، فلا يمكن فحصها. أوقِف «التلميحات» ليعمل الفحص العادي.'); break; }
         // check it against the verse alone, exactly as a recitation is checked
         const vs=W.findIndex(w=>w.verse===v), ve=vs+W.filter(w=>w.verse===v).length;
         const R=toks(heard), bad=[];
@@ -1505,7 +1513,7 @@ $('#stCopy').onclick=async()=>{ const d=stLoad(); if(!d) return; const t=stRepor
   catch(_){ const b=$('#logBox'); b.hidden=false; b.value=t; b.select(); } };
 $('#stSave').onclick=()=>{ const d=stLoad(); if(!d) return; const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([stReport(d)],{type:'text/plain;charset=utf-8'})); a.download='shatibiyyah-selftest.txt'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); };
-$('#stReset').onclick=()=>{ if(stRun) return; localStorage.removeItem(ST_KEY); stShow(null); };
+$('#stReset').onclick=()=>{ if(stRun) return; localStorage.removeItem(stKey()); stShow(null); };
 stShow(stLoad());
 
 /* ---------- speech recognition ---------- */
@@ -1513,13 +1521,63 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null, listening=false, lastFinal=-1;
 function msg(t){ const m=$('#msg'); m.textContent=t||''; m.style.display=t?'block':'none'; }
 function setMicUI(){ $('#mic').classList.toggle('live',listening); $('#micLabel').textContent=listening?'إيقاف':'ابدأ التسميع'; }
+/* Phrase hints (a trial, off unless switched on in the panel): the words of the verse being recited
+   and the next few are handed to the recogniser, so it leans towards them (ساكن rather than سكن).
+   It only leans: a clearly different word still comes through. Newer Chrome only; where the browser
+   cannot take hints it says so once, and recognition carries on without them. */
+const HINT_VERSES=6, HINT_BOOST=3;
+let hintsFailed=false, hintLocal=false;
+// Chrome takes hints only with its on-device recogniser, so with hints on, recognition runs on the device
+const hintsOn=()=>$('#hints').checked && !!window.SpeechRecognitionPhrase && hintLocal && !hintsFailed;
+async function hintsCheck(){
+  const info=$('#hintInfo'), btn=$('#hintInstall'); btn.hidden=true; hintLocal=false;
+  if(!$('#hints').checked){ info.textContent=''; return; }
+  if(!SR || !SR.available || !window.SpeechRecognitionPhrase){ info.textContent='هذا المتصفح لا يدعم التلميحات. جرّب أحدث Google Chrome على الحاسوب.'; return; }
+  const lang=$('#lang').value; let st='unavailable';
+  try{ st=await SR.available({langs:[lang],processLocally:true}); }catch(_){}
+  dlog({ev:'hints-check', lang, status:st});
+  if(st==='available'){ hintLocal=true; hintsFailed=false; info.textContent='التلميحات تعمل: التعرّف على الجهاز نفسه ('+lang+').'; }
+  else if(st==='downloadable'||st==='downloading'){ info.textContent='يحتاج Chrome إلى تنزيل التعرّف العربي على الجهاز مرة واحدة.'; btn.hidden=false; }
+  else info.textContent='لا يتوفر في هذا المتصفح تعرّف عربي على الجهاز ('+lang+')، والتلميحات لا تعمل بدونه. يستمر التسميع كالمعتاد.';
+}
+async function hintsInstall(){
+  const lang=$('#lang').value, info=$('#hintInfo');
+  info.textContent='جارٍ التنزيل… قد يستغرق دقائق.'; $('#hintInstall').hidden=true;
+  let ok=false; try{ ok=await SR.install({langs:[lang],processLocally:true}); }catch(e){ dlog({ev:'hints-install', error:String(e)}); }
+  dlog({ev:'hints-install', lang, ok});
+  await hintsCheck();
+  if(!ok && !hintLocal) info.textContent='تعذّر التنزيل. ' + info.textContent;
+}
+function hintPhrases(fromVerse){
+  const seen=new Set(), out=[];
+  for(const w of W){
+    if(w.verse<fromVerse || w.verse>=fromVerse+HINT_VERSES) continue;
+    const t=w.raw.replace(MARKS,'').replace(/ٱ/g,'ا');
+    if(t && !seen.has(t)){ seen.add(t); out.push(new SpeechRecognitionPhrase(t,HINT_BOOST)); }
+  }
+  return out;
+}
+let hintFrom=0;
+function applyHints(r,verse){
+  if(!r || !hintsOn()) return;
+  try{ r.processLocally=true; r.phrases=hintPhrases(verse); hintFrom=verse; }
+  catch(e){ hintsFailed=true; dlog({ev:'hints-error', error:String(e)}); }
+}
+function hintsError(e){
+  if(e.error!=='phrases-not-supported') return false;
+  hintsFailed=true; dlog({ev:'hints-error', error:e.error});
+  msg('هذا المتصفح لا يقبل التلميحات للتعرّف على الكلام؛ يستمر التسميع بدونها.');
+  return true;
+}
 function startRec(){
   if(!SR){ msg('المتصفح لا يدعم التعرّف على الكلام. استخدم Google Chrome أو Microsoft Edge.'); return; }
   if(location.protocol==='file:') msg('تنبيه: افتح الصفحة عبر http://localhost (شغّل serve.ps1) ليعمل الميكروفون بثبات.');
   rec=new SR(); rec.lang=$('#lang').value; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
+  applyHints(rec, curVerse());
   rec.onstart=()=>{ newSession(); resetUtt(); };
   rec.onresult=handleResults;
   rec.onerror=e=>{
+    if(hintsError(e)) return;   // recognition ends; it restarts below, now without hints
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){ listening=false; setMicUI(); msg('لم يُسمح باستخدام الميكروفون. اسمح به من شريط العنوان ثم أعد المحاولة.'); }
     else if(e.error==='network'){
       if(navigator.brave){ listening=false; setMicUI(); msg('متصفح Brave لا يدعم خدمة التعرّف على الكلام. افتح الصفحة في Google Chrome أو Microsoft Edge.'); }
@@ -1530,6 +1588,8 @@ function startRec(){
   rec.onend=()=>{
     if(!listening){ setMicUI(); return; }
     // the browser stops after a pause (often on phones): carry on listening
+    if(hintsFailed) try{ rec.phrases=[]; }catch(_){}
+    applyHints(rec, curVerse());
     try{ rec.start(); }catch(_){ listening=false; setMicUI(); releaseWake(); msg('توقّف الاستماع. اضغط «ابدأ التسميع» للمتابعة.'); }
   };
   listening=true; setMicUI(); msg(''); keepAwake(); sessionStart();
@@ -1727,8 +1787,8 @@ $('#hideBtn').onclick=()=>{ document.body.classList.toggle('hide'); $('#hideBtn'
 $('#sideBtn').onclick=()=>document.body.classList.toggle('showside');
 $('#thr').oninput=e=>{ thr=+e.target.value; $('#thrV').textContent=thr.toFixed(2); simCache.clear(); save(); };
 $('#fs').oninput=e=>{ document.documentElement.style.setProperty('--fs',e.target.value+'px'); fitFont(); save(); };
-$('#lang').onchange=()=>{ save(); if(listening){ stopRec(false); setTimeout(startRec,300); } };
-$('#autoJump').onchange=save; $('#livePop').onchange=save; $('#reviewStop').onchange=save;
+$('#lang').onchange=()=>{ save(); hintsCheck(); if(listening){ stopRec(false); setTimeout(startRec,300); } };
+$('#autoJump').onchange=save; $('#livePop').onchange=save; $('#hints').onchange=()=>{ hintsFailed=false; save(); if(!stRun) stShow(stLoad()); hintsCheck(); }; $('#hintInstall').onclick=hintsInstall; $('#reviewStop').onchange=save;
 
 /* ---------- persistence ---------- */
 function hash(s){ let h=0; for(let i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))|0; return h; }
@@ -1741,7 +1801,7 @@ function save(){
     localStorage.setItem(STORE,JSON.stringify({
       text:customText?text:null, notes:NOTES, accept:ACCEPT, h:hash(text), st, heard, pos,
       thr, fs:$('#fs').value, lang:$('#lang').value, hide:document.body.classList.contains('hide'),
-      autoJump:$('#autoJump').checked, livePop:$('#livePop').checked, reviewStop:$('#reviewStop').checked, pdfPage, pdfScale, showPdf:document.body.classList.contains('showpdf'),
+      autoJump:$('#autoJump').checked, livePop:$('#livePop').checked, hints:$('#hints').checked, reviewStop:$('#reviewStop').checked, pdfPage, pdfScale, showPdf:document.body.classList.contains('showpdf'),
       pageMode:document.body.classList.contains('pagemode')
     }));
   },300);
@@ -1867,11 +1927,11 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-14 · 24';
+const APP_VERSION='2026-12-14 · 25';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
-  const head={version:APP_VERSION, threshold:thr, autoJump:$('#autoJump').checked, livePop:$('#livePop').checked,
+  const head={version:APP_VERSION, threshold:thr, autoJump:$('#autoJump').checked, livePop:$('#livePop').checked, hints:hintsOn()?'on':($('#hints').checked?'failed':'off'),
               lang:$('#lang').value, phone:IS_MOBILE, browser:navigator.userAgent, pos, verse:W[Math.min(pos,W.length-1)]?.verse};
   const txt=JSON.stringify(head)+'\n'+DIAG.map(d=>JSON.stringify(d)).join('\n');
   const box=$('#logBox'); box.value=txt; box.hidden=false; box.select();
@@ -1961,6 +2021,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape' && document.body.cl
   if(s.lang) $('#lang').value=s.lang;
   if(s.autoJump===false) $('#autoJump').checked=false;
   if(s.livePop===false) $('#livePop').checked=false;
+  if(s.hints){ $('#hints').checked=true; stShow(stLoad()); setTimeout(hintsCheck,0); }
   if(s.reviewStop===false) $('#reviewStop').checked=false;
   if(s.hide){ document.body.classList.add('hide'); $('#hideBtn').classList.add('on'); }
   if(s.pdfPage) pdfPage=s.pdfPage; if(s.pdfScale) pdfScale=s.pdfScale;
