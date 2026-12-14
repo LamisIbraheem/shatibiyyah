@@ -543,8 +543,11 @@ let ALTW=null, ALTN=-1;
 function alts(b){
   if(ALTN!==W.length){ ALTW=new Map(); ALTN=W.length;
     for(const w of W){ const n=w.n, raw=w.raw, L=[];
-      if(/[ًٌ]/.test(raw)) L.push(n.replace(/ا$/,'')+'ن', n.replace(/ا$/,'')+'ين');   // ـً ـٌ
-      if(/ٍ/.test(raw)) L.push(n+'ين', n+'ن');                                           // ـٍ
+      // tanween written out: ـٌ as «ون»/«ن», ـً as «ن»/«نا»/«ان», ـٍ as «ين»/«ن» (مدغمون، سكوننا، شذان، بارعين)
+      const st=n.replace(/ا$/,'');
+      if(/ٌ/.test(raw)) L.push(st+'ن', st+'ين', st+'ون');
+      if(/ً/.test(raw)) L.push(st+'ن', st+'ين', st+'نا', n+'ن');
+      if(/ٍ/.test(raw)) L.push(n+'ين', n+'ن');
       if(/^[وف]?ٱ/.test(raw) && n.length>=3) L.push(n.replace(/^([وف]?)ا/,'$1'));
       if(n.length>3 && n.endsWith('ا')) L.push(n.slice(0,-1)+'ه');
       if(L.length){ const s=ALTW.get(n)||[]; for(const x of L) if(x!==n && !s.includes(x)) s.push(x); ALTW.set(n,s); } } }
@@ -558,7 +561,10 @@ const simCache=new Map();
 function sim(a,b){
   if(a===b) return 1;
   if(ACCEPT[b] && ACCEPT[b].includes(a)) return 1;   // the reciter confirmed this hearing of this word («قلتُها صحيحة»)
-  { const al=alts(b); if(al && al.includes(a)) return 0.95; }
+  { const al=alts(b); if(al){ if(al.includes(a)) return 0.95;
+      // the spelled-out form may carry a near letter too (مُدْغَمٌ → «مضغمون»)
+      let best=0; for(const x of al) best=Math.max(best, ratio(a,x)*0.95);
+      if(best>=thr){ if(simCache.size>50000) simCache.clear(); simCache.set(a+'|'+b,best); return best; } } }
   const k=a+'|'+b; let s=simCache.get(k); if(s!==undefined) return s;
   // a closing ا / و / ي that one side has and the other lacks (ألف الإطلاق، صلة الميم: عليهم for عليهمو),
   // and ى heard as ا (العدى for العدا), are not mistakes; a closing و said for ا or ي (العدو for العدا) is
@@ -1861,7 +1867,7 @@ $('#installBtn').onclick=async()=>{
 $('#installHintClose').onclick=()=>{ $('#installHint').hidden=true; };
 
 /* ---------- version (shown in the help guide and the side panel, to tell which version is running) ---------- */
-const APP_VERSION='2026-12-13 · 23';
+const APP_VERSION='2026-12-14 · 24';
 document.querySelectorAll('.ver').forEach(e=>e.textContent=APP_VERSION);
 // copy the recitation log (and show it, in case copying is not allowed)
 $('#logBtn').onclick=async()=>{
